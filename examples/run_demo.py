@@ -1,11 +1,13 @@
-"""Regenerate the four fictional label reports from the installed package."""
+"""Regenerate or verify fictional label report pairs from the installed package."""
 
 import argparse
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from xml.etree import ElementTree
 
+from bilingual_label import transcript
 from supplement_label_check.cli import check_label
 from supplement_label_check.reports import markdown_report, pdf_report
 
@@ -17,6 +19,16 @@ CASES = (
     ("us", "us-complete"),
     ("us", "us-gaps"),
 )
+BILINGUAL_CASE = ("ca", "ca-bilingual")
+
+
+def _report_for_case(market, name):
+    if (market, name) != BILINGUAL_CASE:
+        return check_label(market, HERE / "inputs" / f"{name}.txt")
+    with TemporaryDirectory() as directory:
+        path = Path(directory) / "label.txt"
+        path.write_text(transcript(), encoding="utf-8")
+        return check_label(market, path)
 
 
 def _pdf_signature(contents: bytes):
@@ -55,23 +67,27 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--output-dir", default=Path("demo"), type=Path)
     mode.add_argument("--check", action="store_true", help="verify the committed reports without writing")
+    parser.add_argument(
+        "--include-bilingual", action="store_true", help="also generate the bilingual Canadian report pair",
+    )
     parser.add_argument("--overwrite", action="store_true", help="allow replacement of existing demo reports")
     args = parser.parse_args()
     if args.check and args.overwrite:
         parser.error("--overwrite cannot be used with --check")
 
     destination = HERE / "reports" if args.check else args.output_dir
+    cases = CASES + (BILINGUAL_CASE,) if args.check or args.include_bilingual else CASES
     if not args.check:
         destination.mkdir(parents=True, exist_ok=True)
-        for _, name in CASES:
+        for _, name in cases:
             for suffix in (".md", ".pdf"):
                 path = destination / (name + suffix)
                 if path.is_symlink() or (path.exists() and not path.is_file()):
                     parser.exit(1, f"Report path {path} is not a regular file.\n")
                 if path.exists() and not args.overwrite:
                     parser.exit(1, f"Report {path} already exists. Use --overwrite or choose another directory.\n")
-    for market, name in CASES:
-        report = check_label(market, HERE / "inputs" / f"{name}.txt")
+    for market, name in cases:
+        report = _report_for_case(market, name)
         markdown = markdown_report(report).encode("utf-8")
         pdf = pdf_report(report)
         markdown_path = destination / f"{name}.md"
@@ -92,11 +108,12 @@ def main():
 
     if args.check:
         print("All 4 example report pairs match.")
+        print("Bilingual Canadian report pair matches.")
         if not _preview_matches(destination):
             parser.exit(1, "Refresh the US gap preview with python examples/render_preview.py.\n")
         print("US gap preview matches the committed PDF source.")
     else:
-        print(f"Wrote 4 report pairs to {destination}.")
+        print(f"Wrote {len(cases)} report pairs to {destination}.")
 
 
 if __name__ == "__main__":

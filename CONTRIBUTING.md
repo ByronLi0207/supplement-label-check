@@ -13,7 +13,8 @@ sh scripts/check.sh
 1. Read the current official text and its applicability provisions. Record the exact subsection or guidance section, permanent government URL and actual access date in the rule catalog. Paraphrase the check in plain English.
 2. Use a text cue only where a transcript can provide useful evidence. Put conditional obligations, exemptions, exact meanings and layout in manual review when the transcript cannot establish them. Treat a match as a lead for a human reviewer.
 3. Add a focused test for the change, including alternate wording or a likely false match when relevant. Keep fixtures fictional and keep private label or licence text out of the repository.
-4. Regenerate the committed examples with `python examples/run_demo.py --output-dir examples/reports --overwrite`. Inspect both formats, including links, evidence line ranges and PDF metadata. Run the checks and describe user-visible changes in the changelog.
+4. Bump `RULESET_REVISION` in `src/supplement_label_check/rules.py` when a change affects the rules or their findings.
+5. Regenerate all five committed report pairs with `python examples/run_demo.py --include-bilingual --output-dir examples/reports --overwrite`. The bilingual transcript is generated during the run. Inspect both formats, including links, evidence line ranges and PDF metadata. Run `python examples/run_demo.py --check` to verify the four English examples, the bilingual pair and the preview source. Describe user-visible changes in the changelog.
 
 Refresh the README preview when regenerating the US gap report. The generator removes off-crop artwork before combining the gap overview and the cited per-serving amount finding. It fills the background for readability in light and dark themes. Install the preview dependency in the development environment and run the generator.
 

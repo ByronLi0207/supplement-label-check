@@ -46,7 +46,7 @@ Store tightly closed.
 
 </details>
 
-Canadian transcripts may use English, French or both. The checker recognizes slash (`/`) and vertical bar (`|`) separators in supported English/French heading pairs, in either language order. Ordinary and narrow nonbreaking spaces are treated as horizontal spaces, with evidence line numbers preserved. For US transcripts, the first recognizable `Supplement Facts` section supplies the serving-size and amount-heading checks. Review any additional facts sections against the artwork.
+Canadian transcripts may use English, French or both. The checker recognizes slash (`/`) and vertical bar (`|`) separators in supported English/French heading pairs, in either language order. It treats ordinary and narrow nonbreaking spaces as horizontal spaces and recognizes Unicode next-line, line and paragraph separators as line breaks. For US transcripts, the first recognizable `Supplement Facts` section supplies the serving-size and amount-heading checks. Review any additional facts sections against the artwork.
 
 ```sh
 supplement-label-check ca examples/inputs/ca-gaps.txt --output-dir demo/ca-gaps
@@ -54,6 +54,8 @@ supplement-label-check us examples/inputs/us-gaps.txt --output-dir demo/us-gaps
 ```
 
 Each command writes `report.md` and `report.pdf` to its output directory. Use a separate output directory for each label. The CLI preserves any existing report files. A successful exit means that both reports were generated. Findings are in the reports.
+
+Both formats show the installed tool version and the ruleset revision. To pair them with a transcript revision, add `--review-id draft-04` with a non-sensitive identifier. Use 1 to 32 ASCII letters, digits, hyphens or underscores, starting with a letter or digit.
 
 Run all four examples with one command from the repository root:
 
@@ -65,7 +67,7 @@ To rerun the demonstration, choose a fresh directory with `--output-dir` or pass
 
 ### Bilingual Canadian walkthrough
 
-Generate a fictional transcript with English-first and French-first headings, both heading separators and wrapped declarations. Open the generated transcript alongside the reports to follow the ingredient evidence at lines 5–7 and the directions evidence at lines 9–11. [Expected Markdown report](examples/reports/ca-bilingual.md)
+Generate a fictional transcript with English-first and French-first headings, both heading separators and wrapped declarations. Open `demo/ca-bilingual/label.txt` alongside the reports to follow the ingredient evidence at lines 5–7 and the directions evidence at lines 9–11. [Transcript generator](examples/bilingual_label.py), [Expected Markdown report](examples/reports/ca-bilingual.md), [Expected PDF report](examples/reports/ca-bilingual.pdf).
 
 ```sh
 python examples/bilingual_label.py demo/ca-bilingual/label.txt
@@ -128,7 +130,7 @@ python examples/run_demo.py --check
 python scripts/check_cjk.py
 ```
 
-To verify the bilingual walkthrough and heading whitespace variants, use `python -m pytest -q tests/test_cli.py -k bilingual`.
+The demo check verifies the committed bilingual Markdown and PDF alongside the four English examples. Run `python -m pytest -q tests/test_cli.py -k bilingual` to check heading whitespace variants.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the rule and fixture update workflow.
 

@@ -2,14 +2,20 @@
 
 ## Unreleased
 
+- Refer negated US contact instructions, explicitly third-party reporting contacts and conflicting serving-size equivalents for manual review.
+- Distinguish Canadian product quantities from mixing-vehicle amounts and ingredient navigation text. Refer concentration-only evidence and ambiguous comma-separated dose ranges for review.
+- Normalize Unicode next-line, line and paragraph separators before matching and counting evidence lines.
+- Print the package version, ruleset revision and optional review ID in both report formats.
+- Regenerate and verify the bilingual Canadian Markdown and PDF alongside the four English demo pairs.
+
 - Validate explicit US serving-size equivalents and use the same package terms for serving-size exclusions and net-quantity cues.
 - Recognize Canadian affirmative dose ranges and grouped quantities. Refer modal negations and descriptive dose statements for review. Stop ingredient searches at nutrition headings and recognize top and bottom panel markers in both markets.
 - Add a runnable Canadian walkthrough that generates a bilingual transcript and checks wrapped evidence in both report formats.
 - Include the verification scripts in the source distribution and smoke-test a wheel built from it. Recognize GitHub no-reply email formats in Git author and committer email fields.
 
-- Require Canadian dose quantities to come from an affirmative instruction or a direct dose declaration. Bind medicinal quantities to named ingredients and stop at non-medicinal headings.
+- Look for affirmative or direct Canadian dose declarations. Check adjacent text for candidate ingredient names and stop at non-medicinal headings.
 - Recognize Canadian lot and expiry values wrapped onto the next line and validate expiry dates against the calendar.
-- Distinguish US Supplement Facts navigation text and column labels from section boundaries. Check package qualifiers on serving sizes and bind contact restrictions and address components to the relevant contact.
+- Distinguish US Supplement Facts navigation text and column labels from section boundaries. Check package qualifiers on serving sizes and look for restrictions and adjacent address components for each contact.
 - Normalize ordinary and narrow nonbreaking spaces while preserving evidence lines. Label partial and manual-review evidence separately in Markdown and PDF.
 - Remove off-crop content from the README preview and retain the serving-size gap with the cited line 4 evidence.
 

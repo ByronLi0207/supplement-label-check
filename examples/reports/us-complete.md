@@ -6,6 +6,8 @@ Self-checking aid only. This report provides no legal or regulatory advice. Have
 
 Comparison basis: selected federal requirements for a typical retail package. Review product-specific rules, any exemptions and the artwork before interpreting text gaps.
 
+Supplement Label Check 0.1.0 | Ruleset revision 2026-12-01.1
+
 Cue found: 6 | Cue not found: 0 | Manual review: 11
 
 ## Check applicability first

@@ -199,6 +199,30 @@ def test_named_medicinal_block_retains_qualified_quantity_before_other_ingredien
     assert (finding.status, finding.line_ranges) == ("present", ((1, 2),))
 
 
+@pytest.mark.parametrize("note", ["See reverse panel", "Refer to the back of the package", "Voir le panneau arri\u00e8re"])
+def test_navigation_cannot_supply_an_ingredient_name(note):
+    assert statuses(f"Medicinal ingredients\n{note}\n100 mg")["CA-06"] == "missing"
+
+
+@pytest.mark.parametrize(
+    "entry,last_line",
+    [("Vitamin C 100 mg per kg of product", 2), ("Vitamin C 100 mg/kg", 2),
+     ("Vitamin C 100 mg per 100 mL", 2), ("Vitamin C 100 mg\nper 100 mL", 3),
+     ("Vitamine C 100 mg par kg de produit", 2), ("Vitamin C 10% w/w", 2),
+     ("Vitamin C 100 mg per kilogram of product", 2)],
+)
+def test_concentration_only_ingredient_amount_needs_review(entry, last_line):
+    text = f"Medicinal ingredients\n{entry}"
+    finding = next(finding for finding in evaluate(text, RULES) if finding.rule.id == "CA-06")
+    assert (finding.status, finding.line_ranges) == ("review", ((1, last_line),))
+
+
+def test_per_capsule_ingredient_amount_can_follow_concentration():
+    text = "Medicinal ingredients\nVitamin C 100 mg/kg\nVitamin D 10 mcg per capsule"
+    finding = next(finding for finding in evaluate(text, RULES) if finding.rule.id == "CA-06")
+    assert (finding.status, finding.line_ranges) == ("present", ((1, 3),))
+
+
 @pytest.mark.parametrize("heading", ["Nutrition information:", "Nutrition Facts", "Renseignements nutritionnels :",
                                      "Tableau de la valeur nutritive"])
 def test_nutrition_information_ends_medicinal_ingredient_context(heading):
@@ -450,6 +474,29 @@ def test_affirmative_recommendation_wins_after_modal_negation():
 
 
 @pytest.mark.parametrize(
+    "directions",
+    ["Mix 250 mL water with product before consumption.", "Mix 250 mL of cold water with the powder.",
+     "Use 1 cup of juice to mix the powder.", "M\u00e9langez 250 mL d'eau avec le produit.",
+     "Dissolvez le produit dans 250 mL de lait."],
+)
+def test_vehicle_amounts_cannot_supply_a_product_dose(directions):
+    assert statuses(f"Directions: {directions}")["CA-07"] == "review"
+
+
+@pytest.mark.parametrize(
+    "text,last_line",
+    [("Directions:\nMix 1 scoop of this product\nwith 250 mL water.", 2),
+     ("Directions:\nMix 250 mL water with\n5 mL of product.", 3),
+     ("Directions:\nTake 2 capsules\nwith 250 mL of water.", 2),
+     ("Directions: Take 5 mL of milk thistle tincture.", 1),
+     ("Directions: Take 5 mL water-soluble extract.", 1)],
+)
+def test_product_amount_owns_the_dose_in_dilution_directions(text, last_line):
+    finding = next(finding for finding in evaluate(text, RULES) if finding.rule.id == "CA-07")
+    assert (finding.status, finding.line_ranges) == ("present", ((1, last_line),))
+
+
+@pytest.mark.parametrize(
     "text,expected",
     [
         ("Directions: Take 1\u20132 capsules daily.", "present"),
@@ -459,6 +506,10 @@ def test_affirmative_recommendation_wins_after_modal_negation():
         ("Directions: Take 2\u20131 capsules daily.", "missing"),
         ("Directions: Take 2 to 1 capsules daily.", "missing"),
         ("Directions: Take 1 100 to 900 mg daily.", "missing"),
+        ("Directions: Take 1,100 to 900 mg daily.", "review"),
+        ("Directions: Take 900 to 1,100 mg daily.", "review"),
+        ("Directions: Take 1,100 to 2,200 mg daily.", "review"),
+        ("Mode d'emploi : Prendre 0,500 \u00e0 1,5 mL par jour.", "present"),
         ("Directions: Take 0 to 2 capsules daily.", "missing"),
         ("Directions: Take 1 to -2 capsules daily.", "missing"),
         ("Directions: Children should not take 1\u20132 capsules daily.", "review"),

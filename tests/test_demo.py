@@ -4,6 +4,8 @@ import subprocess
 import sys
 from xml.etree import ElementTree
 
+import pytest
+
 
 DEMO = Path(__file__).resolve().parents[1] / "examples" / "run_demo.py"
 
@@ -37,6 +39,34 @@ def test_demo_can_explicitly_regenerate_existing_reports(tmp_path):
     assert run.returncode == 0, run.stderr
     assert existing.read_text(encoding="utf-8").startswith("# Supplement label gap report")
     assert len(list(tmp_path.glob("*.md"))) == len(list(tmp_path.glob("*.pdf"))) == 4
+
+
+def test_demo_can_include_the_generated_bilingual_label(tmp_path):
+    run = run_demo(tmp_path, "--include-bilingual")
+
+    assert run.returncode == 0, run.stderr
+    assert "Wrote 5 report pairs" in run.stdout
+    assert (tmp_path / "ca-bilingual.md").is_file()
+    assert (tmp_path / "ca-bilingual.pdf").read_bytes().startswith(b"%PDF-")
+    assert len(list(tmp_path.iterdir())) == 10
+
+
+@pytest.mark.parametrize("suffix", ["md", "pdf"])
+def test_demo_check_detects_a_changed_bilingual_report(tmp_path, suffix):
+    copy = tmp_path / "examples"
+    shutil.copytree(DEMO.parent, copy)
+    reports = copy / "reports"
+    generated = run_demo(reports, "--include-bilingual", "--overwrite")
+    assert generated.returncode == 0, generated.stderr
+
+    name = f"ca-bilingual.{suffix}"
+    shutil.copyfile(reports / f"us-gaps.{suffix}", reports / name)
+    run = subprocess.run(
+        [sys.executable, str(copy / DEMO.name), "--check"], capture_output=True, text=True,
+    )
+
+    assert run.returncode == 1
+    assert f"Regenerate {name}" in run.stderr
 
 
 def test_demo_check_detects_preview_stale_for_a_pdf_byte_change(tmp_path):
