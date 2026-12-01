@@ -8,6 +8,7 @@ import unicodedata
 
 Span = tuple[int, int]
 ContextMatcher = Callable[[str], tuple[str, tuple[Span, ...]]]
+_HORIZONTAL_SPACES = str.maketrans("\u00a0\u202f", "  ")
 
 
 @dataclass(frozen=True)
@@ -61,7 +62,9 @@ def _line_range(text: str, span: Span) -> Span:
 
 def evaluate(text: str, rules: tuple[Rule, ...]) -> tuple[Finding, ...]:
     """Return findings with one-based, inclusive evidence ranges in transcript order."""
-    text = unicodedata.normalize("NFC", text.replace("\r\n", "\n").replace("\r", "\n"))
+    text = unicodedata.normalize(
+        "NFC", text.replace("\r\n", "\n").replace("\r", "\n"),
+    ).translate(_HORIZONTAL_SPACES)
     findings = []
     for rule in rules:
         status, spans = _match(text, rule)

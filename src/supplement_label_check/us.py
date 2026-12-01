@@ -118,16 +118,18 @@ _BARE_WEIGHT = re.compile(
 _FRONT_MARKER = rf"(?:{FRONT_PANEL}\b|\[[ \t]*{FRONT_PANEL}[ \t]*:?[ \t]*\](?=[ \t:;|]|$))"
 _OTHER_MARKER = rf"(?:{OTHER_PANELS}\b|\[[ \t]*{OTHER_PANELS}[ \t]*:?[ \t]*\](?=[ \t:;|]|$))"
 _FRONT_HEADING = re.compile(rf"[ \t]*{_FRONT_MARKER}[ \t]*:?[ \t]*", re.IGNORECASE)
+_FACTS_POINTER = r"[ \t]*(?:[:;|][ \t]*)?(?:\n[ \t]*)?(?:please[ \t]+)?(?:see|refer[ \t]+to|turn[ \t]+to)\b"
 _BODY_SECTION = (
-    r"(?:supplement[ \t]+facts|nutrition[ \t]+facts|"
+    rf"(?:supplement[ \t]+facts\b(?!{_FACTS_POINTER})|nutrition[ \t]+facts|"
     r"(?:(?:suggested|recommended)[ \t]+)?(?:directions?|use|usage|dosage)|"
     r"warnings?|cautions?|precautions?|storage|other[ \t]+information|other[ \t]+ingredients|"
-    r"ingredients(?![ \t]*(?:[|;][ \t]*)?(?:amount[ \t]+per|each[ \t]+))|"
     r"(?:distributed|packed|manufactured)[ \t]+(?:by|for)|"
     r"(?:(?:for[ \t]+)?adults[:,]?[ \t]+)?(?:take|chew|swallow|mix))"
 )
+_INGREDIENT_SECTION = r"ingredients\b(?![ \t]*(?:[|;][ \t]*)?(?:amount[ \t]+per|each[ \t]+))"
+_INGREDIENTS_WITH_TEXT = rf"{_INGREDIENT_SECTION}(?=[ \t]*:?[ \t]*[^\s:;|])"
 _BODY_BOUNDARY = rf"(?:{_BODY_SECTION}\b|{_OTHER_MARKER})"
-_BODY_HEADING = re.compile(rf"^[ \t]*{_BODY_BOUNDARY}", re.IGNORECASE)
+_BODY_HEADING = re.compile(rf"^[ \t]*(?:{_BODY_BOUNDARY}|{_INGREDIENT_SECTION})", re.IGNORECASE)
 _IDENTITY = re.compile(
     r"^[ \t]*(?!(?:supplement|do|never|take|use|ask|consult|avoid|keep|stop|read|before|"
     r"after|warning|caution|directions?)\b)"
@@ -142,17 +144,18 @@ _AMOUNT_LABEL = (
     rf"|each[ \t]+{_SERVING_UNIT}[ \t]+contains)"
 )
 _FACTS_TITLE = re.compile(
-    rf"^[ \t]*supplement[ \t]+facts\b(?=[ \t]*(?:[:;|]|$)|[ \t]+(?:{_SERVING_LABEL}|{_AMOUNT_LABEL})\b)",
-    re.IGNORECASE | re.MULTILINE,
+    rf"^[ \t]*supplement[ \t]+facts\b(?!{_FACTS_POINTER})"
+    rf"(?=[ \t]*(?:[:;|]|$)|[ \t]+(?:{_SERVING_LABEL}|{_AMOUNT_LABEL})\b)",
+    _LINE_FLAGS,
 )
 _ROW_START = r"(?:^|[:;|])[ \t]*"
 _FACTS_END = re.compile(
-    rf"{_ROW_START}(?:{_BODY_BOUNDARY}|{_FRONT_MARKER})", _LINE_FLAGS,
+    rf"{_ROW_START}(?:{_BODY_BOUNDARY}|{_FRONT_MARKER}|{_INGREDIENTS_WITH_TEXT})", _LINE_FLAGS,
 )
 _SERVING_SIZE = re.compile(
     rf"{_ROW_START}{_SERVING_LABEL}[ \t]*:?[ \t]*(?:\n[ \t]*)?"
     rf"(?P<quantity>{_NUMBER})[ \t]*{_SERVING_UNIT}\b"
-    r"(?![ \t]*(?:\([ \t]*|\([ \t]*[0-9][^\n)]*\)[ \t]*)?"
+    r"(?!\.?[ \t]*(?:\([ \t]*|\([ \t]*[0-9][^\n)]*\)[ \t]*)?"
     r"(?:[;|\n][ \t]*)*(?:(?:per|in)\b|/)[ \t]*(?:\n[ \t]*)?"
     r"(?:(?:the|this|each)[ \t]+)?(?:containers?|bottles?|packages?)\b)",
     re.IGNORECASE | re.MULTILINE,
@@ -175,12 +178,25 @@ _PHONE = (
     r"(?:\([2-9][0-9]{2}\)|[2-9][0-9]{2})[ .-]?[2-9][0-9]{2}[ .-]?[0-9]{4}(?!\w)"
 )
 _INTERNATIONAL_PHONE = r"(?<![\w+])(?:\+|00)[2-9]\d{0,2}[0-9 .()-]{5,19}[0-9](?!\w)"
-_MAILING_ADDRESS = (
+_STREET_OR_BOX = (
     r"\b(?:[0-9]+[ \t]+[a-z0-9][^\n,;|]{0,75}?[ \t]+"
     r"(?:st(?:reet)?|ave(?:nue)?|way|dr(?:ive)?|rd|road|ln|lane|blvd|boulevard|ct|court|"
-    r"pl|place|pkwy|parkway|cir(?:cle)?|hwy|highway|trl|trail)\.?\b"
-    r"|p\.?[ \t]*o\.?[ \t]+box[ \t]+[0-9]+)"
-    rf"[^\n;|]*(?:\n[ \t]*[^\n;|]+){{0,2}}[ \t,]+{_STATE}[ \t]+\d{{5}}(?:-\d{{4}})?\b"
+    r"pl|place|pkwy|parkway|cir(?:cle)?|hwy|highway|trl|trail)\b\.?"
+    r"(?:[ \t]+(?:N|NE|E|SE|S|SW|W|NW)\b)?"
+    r"|p\.?[ \t]*o\.?[ \t]+box[ \t]+[0-9]+[a-z]?\b)"
+)
+_ADDRESS_SEPARATOR = r"(?:[ \t]*(?:,[ \t]*(?:\n[ \t]*)?|\n[ \t]*)|[ \t]+)"
+_ADDRESS_UNIT = r"(?:(?:suite|ste\.?|apt\.?|unit|floor|fl\.?)\b\.?[ \t]+|#[ \t]*)[a-z0-9-]{1,12}\b"
+_CITY_WORD = r"[^\W\d_][^\W\d_.'’-]*(?:[.'’-][^\W\d_]+)*\.?"
+_CITY = (
+    r"(?!(?:made|manufactured|packed|distributed|imported|printed|warehouse|"
+    r"telephone|phone|directions|contact|warning)\b)"
+    rf"{_CITY_WORD}(?:[ \t]+{_CITY_WORD}){{0,8}}"
+)
+_MAILING_ADDRESS = (
+    rf"{_STREET_OR_BOX}(?:{_ADDRESS_SEPARATOR}{_ADDRESS_UNIT})?"
+    rf"{_ADDRESS_SEPARATOR}{_CITY}{_ADDRESS_SEPARATOR}{_STATE}\b"
+    r"(?:[ \t]+|[ \t]*\n[ \t]*)[0-9]{5}(?:-[0-9]{4})?\b"
 )
 _CONTACT = re.compile(rf"(?P<international>{_INTERNATIONAL_PHONE})|{_PHONE}|{_MAILING_ADDRESS}", re.IGNORECASE)
 _CONTACT_BREAK = re.compile(r"([;|!?]|(?<!\b[A-Z])(?<!\btel)\.(?=[ \t]+[A-Z]))", re.IGNORECASE)
@@ -203,10 +219,20 @@ _THIRD_PARTY_CONTACT = re.compile(
 )
 _OTHER_PURPOSE = r"(?:wholesale(?:[ \t]+orders?)?|sales(?:[ \t]+orders?)?|orders?|ordering|fax|nutrition[ \t]+information)"
 _OTHER_CONTACT_PURPOSE = re.compile(rf"\b{_OTHER_PURPOSE}\b", re.IGNORECASE)
+_CANADIAN_AUDIENCE = (
+    r"(?:canadian[ \t]+(?:customers?|consumers?|residents?)|"
+    r"(?:customers?|consumers?|residents?)[ \t]+in[ \t]+canada|canada)"
+)
+_EXCLUSIVE = r"(?:only|solely|exclusively)"
+_CANADA_ONLY = (
+    rf"(?:{_CANADIAN_AUDIENCE}[ \t]+{_EXCLUSIVE}|{_EXCLUSIVE}[ \t]+(?:for|to)[ \t]+{_CANADIAN_AUDIENCE})"
+)
+_CANADA_ONLY_LABEL = re.compile(rf"[ \t]*(?:\([ \t]*)?(?:for[ \t]+)?{_CANADA_ONLY}[ \t.)]*", re.IGNORECASE)
 _RESTRICTED_CONTACT_PURPOSE = re.compile(
-    rf"\b(?:(?:only|solely|exclusively)[ \t]+(?:be[ \t]+used[ \t]+)?(?:for[ \t]+)?{_OTHER_PURPOSE}"
-    rf"|{_OTHER_PURPOSE}(?:[ \t]+use)?[ \t]+(?:only|solely|exclusively)"
-    rf"|(?:restricted|reserved)[ \t]+(?:to|for)[ \t]+{_OTHER_PURPOSE})\b",
+    rf"\b(?:{_EXCLUSIVE}[ \t]+(?:be[ \t]+used[ \t]+)?(?:for[ \t]+)?{_OTHER_PURPOSE}"
+    rf"|{_OTHER_PURPOSE}(?:[ \t]+use)?[ \t]+{_EXCLUSIVE}"
+    rf"|(?:restricted|reserved)[ \t]+(?:to|for)[ \t]+(?:{_OTHER_PURPOSE}|{_CANADIAN_AUDIENCE})"
+    rf"|{_CANADA_ONLY})\b",
     re.IGNORECASE,
 )
 _SAME_CONTACT = re.compile(
@@ -311,7 +337,9 @@ def _contact_key(match: re.Match) -> tuple[str, str]:
 
 def _referenced_contact(clause: str, preceding: str) -> tuple[str, str]:
     reference = _SAME_CONTACT.search(clause)
-    if not reference or not _RESTRICTED_CONTACT_PURPOSE.search(clause) or _CONTACT.search(clause):
+    if not (reference or _CANADA_ONLY_LABEL.fullmatch(clause)):
+        return "", ""
+    if not _RESTRICTED_CONTACT_PURPOSE.search(clause) or _CONTACT.search(clause):
         return "", ""
 
     # Resolve the reference against the nearest contact within two line breaks.
@@ -322,8 +350,11 @@ def _referenced_contact(clause: str, preceding: str) -> tuple[str, str]:
     if last is None:
         return "", ""
     key = _contact_key(last)
+    if reference is None:
+        return key
     kind = reference["kind"].casefold()
-    if kind == "contact" or (kind == "address") == (key[0] == "address"):
+    expected_kind = "address" if kind == "address" else "phone"
+    if kind == "contact" or key[0] == expected_kind:
         return key
     return "", ""
 

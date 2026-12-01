@@ -46,7 +46,7 @@ Store tightly closed.
 
 </details>
 
-Canadian transcripts may use English, French or both. The checker recognizes slash (`/`) and vertical bar (`|`) separators in supported English/French heading pairs, in either language order. For US transcripts, the first recognizable `Supplement Facts` section supplies the serving-size and amount-heading checks. Review any additional facts sections against the artwork.
+Canadian transcripts may use English, French or both. The checker recognizes slash (`/`) and vertical bar (`|`) separators in supported English/French heading pairs, in either language order. Ordinary and narrow nonbreaking spaces are treated as horizontal spaces, with evidence line numbers preserved. For US transcripts, the first recognizable `Supplement Facts` section supplies the serving-size and amount-heading checks. Review any additional facts sections against the artwork.
 
 ```sh
 supplement-label-check ca examples/inputs/ca-gaps.txt --output-dir demo/ca-gaps
@@ -92,7 +92,7 @@ These transcript lines are the source of the US example above. Line numbers are 
 5  Magnesium (as magnesium citrate)    120 mg
 ```
 
-The reviewer can use the line 4 reference to locate the panel and compare the serving size and per-serving amounts with the original artwork and product directions. The report gives the earliest qualifying line or span for each displayed cue. In the complete Canadian example, the ingredient heading and its quantity span lines 10–11. Send the report, transcript and original artwork together to support that review. [US serving size finding](examples/reports/us-gaps.md#rule-us-serving-size)
+The reviewer can use the line 4 reference to locate the panel and compare the serving size and per-serving amounts with the original artwork and product directions. `First cue match` identifies qualifying evidence. `Partial cue evidence` identifies a matching part of a missing cue, and `Evidence for manual review` points to uncertain or conflicting context. In the complete Canadian example, the ingredient heading and its quantity span lines 10–11. Send the report, transcript and original artwork together to support that review. [US serving size finding](examples/reports/us-gaps.md#rule-us-serving-size)
 
 ## Scope and limits
 
@@ -121,7 +121,7 @@ python scripts/check_cjk.py
 
 To run the bilingual panel example with wrapped evidence, use `python -m pytest -q tests/test_cli.py -k wrapped_bilingual`.
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for the rule and fixture update workflow. The [proposal kit](proposal-kit/profile.md) contains draft freelance business materials.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the rule and fixture update workflow.
 
 ## Citation and license
 

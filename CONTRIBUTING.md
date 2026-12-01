@@ -15,7 +15,7 @@ sh scripts/check.sh
 3. Add a focused test for the change, including alternate wording or a likely false match when relevant. Keep fixtures fictional and keep private label or licence text out of the repository.
 4. Regenerate the committed examples with `python examples/run_demo.py --output-dir examples/reports --overwrite`. Inspect both formats, including links, evidence line ranges and PDF metadata. Run the checks and describe user-visible changes in the changelog.
 
-Refresh the README preview when regenerating the US gap report. The generator combines the gap overview with the cited per-serving amount finding and fills the background for readability in light and dark themes. Install the preview dependency in the development environment and run the generator.
+Refresh the README preview when regenerating the US gap report. The generator removes off-crop artwork before combining the gap overview and the cited per-serving amount finding. It fills the background for readability in light and dark themes. Install the preview dependency in the development environment and run the generator.
 
 ```sh
 python -m pip install 'PyMuPDF==1.26.5'

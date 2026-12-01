@@ -80,9 +80,15 @@ def _evidence(finding: Finding) -> str:
         return ""
     ranges = finding.line_ranges
     numbers = ", ".join(str(first) if first == last else f"{first}-{last}" for first, last in ranges)
-    match_word = "match" if len(ranges) == 1 else "matches"
+    if finding.status == "present":
+        match_word = "match" if len(ranges) == 1 else "matches"
+        heading = f"First cue {match_word}"
+    elif finding.status == "missing":
+        heading = "Partial cue evidence"
+    else:
+        heading = "Evidence for manual review"
     line_word = "line" if len(ranges) == 1 and ranges[0][0] == ranges[0][1] else "lines"
-    return f"First cue {match_word} at {line_word} {numbers}"
+    return f"{heading} at {line_word} {numbers}"
 
 
 def markdown_report(report: Report) -> str:

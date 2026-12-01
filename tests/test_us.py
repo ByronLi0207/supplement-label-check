@@ -74,6 +74,7 @@ def test_directions_and_empty_headings_do_not_supply_quantities():
         ("Supplement Facts\nServing Size:\n1 rounded scoop (5 g)", "US-SERVING-SIZE"),
         ("Supplement Facts\nServing Size 0.5 mL", "US-SERVING-SIZE"),
         ("Supplement Facts\nServing Size ½ teaspoonful", "US-SERVING-SIZE"),
+        ("Supplement Facts\nServing Size 2 tsp.", "US-SERVING-SIZE"),
         ("Supplement Facts\nServing Size 1 packet (5 g) per serving", "US-SERVING-SIZE"),
         ("[Front panel]\nVitamin C Supplement", "US-IDENTITY"),
         ("[Front panel]\n120 mL (4 fl oz)", "US-NET-QUANTITY"),
@@ -86,6 +87,16 @@ def test_directions_and_empty_headings_do_not_supply_quantities():
         ("Adverse event reporting:\nPhone: (202) 555-0147", "US-ADVERSE-EVENT-CONTACT"),
         ("Adverse event reporting:\nTelephone: (202) 555-0147", "US-ADVERSE-EVENT-CONTACT"),
         ("Report adverse events to:\nPO Box 101, Example Cove, OR 97000", "US-ADVERSE-EVENT-CONTACT"),
+        (
+            "Report adverse events to:\n"
+            "PO Box 101\nExample Cove, OR 97000",
+            "US-ADVERSE-EVENT-CONTACT",
+        ),
+        (
+            "Report adverse events by mail to:\n"
+            "101 Example Orchard Way\nSuite 2B\nExample Cove, OR 97000",
+            "US-ADVERSE-EVENT-CONTACT",
+        ),
         ("To report side effects, call (202) 555-0147.", "US-ADVERSE-EVENT-CONTACT"),
         (
             "To report adverse events, call (202) 555-0147. "
@@ -149,6 +160,35 @@ def test_bare_dosage_in_the_body_is_not_package_quantity(heading):
         ("To report adverse events, call (888) 555-0147.", "review"),
         ("To report adverse events outside the U.S. only, call (604) 555-0147.", "review"),
         ("To report adverse events, call (604) 555-0147 (Canada only).", "review"),
+        (
+            "Report adverse events to:\nPO Box 101\nExample Cove, BC V0V 0V0\n"
+            "Manufactured in Example Cove, OR 97000",
+            "missing",
+        ),
+        (
+            "Report adverse events to:\nPO Box 101, Example Cove, BC V0V 0V0\n"
+            "Manufactured by Fable Ridge Demo LLC\n101 Example Orchard Way, Example Cove, OR 97000",
+            "review",
+        ),
+        (
+            "To report adverse events, call (202) 555-0147. Canadian customers only.",
+            "review",
+        ),
+        (
+            "To report adverse events, call (202) 555-0147.\n"
+            "This number is for Canadian customers only.",
+            "review",
+        ),
+        (
+            "To report adverse events, call +1 (202) 555-0147.\n"
+            "Canadian customers only: 202-555-0147.",
+            "review",
+        ),
+        (
+            "To report adverse events, call (202) 555-0147.\n"
+            "Canadian customers only: (604) 555-0147.",
+            "present",
+        ),
         ("For adverse events, write to the UK office.", "review"),
         ("Do not report adverse events to this distributor.", "review"),
         ("Adverse event reporting (sales only): (202) 555-0147.", "review"),
@@ -247,6 +287,32 @@ def test_standalone_nutrition_rows_do_not_supply_facts_cues():
     assert results["US-SERVING-SIZE"] == results["US-AMOUNT-HEADING"] == "missing"
 
 
+@pytest.mark.parametrize("pointer", ["Supplement Facts: see back panel", "Supplement Facts:\nSee the back panel"])
+def test_first_facts_section_skips_a_panel_pointer(pointer):
+    text = f"{pointer}\n[Back Panel]\nSupplement Facts: Serving Size 2 Capsules\nAmount Per Serving"
+    findings = {finding.rule.id: finding for finding in evaluate(text, RULES)}
+    title_line = pointer.count("\n") + 3
+    assert findings["US-FACTS-TITLE"].line_ranges == ((title_line, title_line),)
+    assert findings["US-SERVING-SIZE"].line_ranges == ((title_line, title_line),)
+    assert findings["US-AMOUNT-HEADING"].line_ranges == ((title_line + 1, title_line + 1),)
+
+
+def test_facts_pointer_alone_does_not_supply_the_title():
+    assert statuses("Supplement Facts: see back panel")["US-FACTS-TITLE"] == "missing"
+
+
+@pytest.mark.parametrize("heading", ["Ingredients", "Ingredients:"])
+def test_standalone_ingredient_column_keeps_facts_section_open(heading):
+    text = f"Supplement Facts\nServing Size 2 Capsules\n{heading}\nAmount Per Serving"
+    assert statuses(text)["US-AMOUNT-HEADING"] == "present"
+
+
+@pytest.mark.parametrize("heading", ["Other ingredients:", "Ingredients: Microcrystalline cellulose"])
+def test_actual_ingredient_list_ends_facts_section(heading):
+    text = f"Supplement Facts\n{heading}\nAmount Per Serving"
+    assert statuses(text)["US-AMOUNT-HEADING"] == "missing"
+
+
 def test_net_quantity_uses_earliest_sufficient_front_panel_evidence():
     text = "Front Panel:\n60 Capsules\nNet Wt. 5.2 oz (147 g)"
     finding = next(finding for finding in evaluate(text, RULES) if finding.rule.id == "US-NET-QUANTITY")
@@ -283,6 +349,7 @@ def test_per_dose_amounts_do_not_supply_net_quantity(wording):
         "0 capsules", "0.0 mL", "0/2 tablets", "1/0 tablets", "2 capsules per container",
         "2 capsules / bottle", "2 capsules\nper bottle", "2 capsules (5 g)\nper bottle",
         "2 capsules;\nper bottle",
+        "2 tsp. per container", "2 tbsp.\nper bottle", "2 tsp. (10 mL) per package",
     ],
 )
 def test_invalid_serving_amounts_do_not_supply_serving_size(wording):

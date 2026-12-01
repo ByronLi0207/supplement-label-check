@@ -76,6 +76,24 @@ def test_recognized_expiry_date_forms(expiry):
     assert statuses(f"Expiry: {expiry}")["CA-05"] == "present"
 
 
+@pytest.mark.parametrize("lot_heading", ["Lot No.:", "Lot", "N\u00b0 de lot :"])
+def test_wrapped_lot_codes_preserve_both_evidence_lines(lot_heading):
+    text = f"{lot_heading}\n  QA-7"
+    finding = next(finding for finding in evaluate(text, RULES) if finding.rule.id == "CA-04")
+    assert (finding.status, finding.line_ranges) == ("present", ((1, 2),))
+
+
+@pytest.mark.parametrize("date", ["2029-02-30", "2029-02-29", "30-FE-2029", "02-30-2029", "2029-02-300", "2029-02.30"])
+def test_expiry_rejects_invalid_calendar_dates_and_incomplete_tokens(date):
+    assert statuses(f"Expiry: {date}")["CA-05"] == "missing"
+
+
+def test_wrapped_expiry_leap_day_preserves_evidence_lines():
+    text = "Date de p\u00e9remption :\n2028-02-29"
+    finding = next(finding for finding in evaluate(text, RULES) if finding.rule.id == "CA-05")
+    assert (finding.status, finding.line_ranges) == ("present", ((1, 2),))
+
+
 def test_bilingual_ingredients_heading_with_amount_on_next_line():
     text = "Ingr\u00e9dients m\u00e9dicinaux / Medicinal ingredients\nVitamin C 100 mg"
     findings = statuses(text)
@@ -110,6 +128,7 @@ def test_net_amount_requires_package_context(text, expected):
     [
         "Medicinal ingredients\nVitamin C (ascorbic acid)\n100 mg per tablet",
         "Medicinal ingredients: Vitamin C\n100 mg per tablet",
+        "Medicinal ingredients\nVitamin C\n(100 mg per tablet)",
         "Ingr\u00e9dients m\u00e9dicinaux\nVitamine C (acide ascorbique)\n100,5 mg par comprim\u00e9",
     ],
 )
@@ -146,11 +165,20 @@ def test_positive_amounts_preserve_the_complete_evidence_range(text, rule_id, li
 
 
 @pytest.mark.parametrize(
-    "heading", ["Other ingredients:", "Autres ingr\u00e9dients", "Autres ingr\u00e9dients / Other ingredients:"]
+    "heading", ["Other ingredients:", "Autres ingr\u00e9dients", "Autres ingr\u00e9dients / Other ingredients:",
+                "Other non-medicinal ingredients:", "Autres ingr\u00e9dients non m\u00e9dicinaux:"]
 )
 def test_other_ingredients_heading_ends_medicinal_context(heading):
     text = f"Medicinal ingredients\nVitamin C\n{heading}\nCellulose 100 mg"
     assert statuses(text)["CA-06"] == "missing"
+
+
+@pytest.mark.parametrize(
+    "body", ["100 mg", "100 mg\n200 mg", "Vitamin C\nTotal per bottle: 100 mg", "Vitamin C\nTotal per bottle:\n100 mg",
+             "Vitamine C\nTotal par flacon : 100 mg", "Vitamin C 100 mg per bottle"]
+)
+def test_ingredient_quantity_cues_need_a_specific_ingredient_amount(body):
+    assert statuses(f"Medicinal ingredients\n{body}")["CA-06"] == "missing"
 
 
 def test_named_medicinal_block_retains_qualified_quantity_before_other_ingredients():
@@ -350,6 +378,30 @@ def test_negated_only_dose_needs_manual_review(text):
 
 def test_affirmative_dose_remains_detectable_after_a_negated_dose():
     text = "Directions:\nDo not exceed 4 capsules.\nTake 2 capsules daily."
+    finding = next(finding for finding in evaluate(text, RULES) if finding.rule.id == "CA-07")
+    assert (finding.status, finding.line_ranges) == ("present", ((1, 3),))
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["Directions: Stop taking 2 capsules daily.", "Directions: Avoid taking 2 capsules daily.",
+     "Directions: Contains 25 mg vitamin C.", "Directions: Take as directed. This bottle contains 60 capsules.",
+     "Directions: Take as directed.\n60 capsules", "Mode d'emploi : Cessez de prendre 2 g\u00e9lules.",
+     "Mode d'emploi : \u00c9vitez de prendre 2 g\u00e9lules."],
+)
+def test_dose_amount_without_affirmative_instructions_needs_manual_review(text):
+    assert statuses(text)["CA-07"] == "review"
+
+
+@pytest.mark.parametrize("text", ["Recommended dose: 2 capsules daily.", "Posologie :\n2 g\u00e9lules par jour.",
+                                 "Directions: Adultes :\n2 g\u00e9lules par jour.",
+                                 "Directions: To avoid stomach upset, take 2 capsules with food."])
+def test_direct_bare_dose_remains_detectable(text):
+    assert statuses(text)["CA-07"] == "present"
+
+
+def test_dose_evidence_selects_the_affirmative_clause():
+    text = "Directions:\nAvoid taking 2 capsules daily.\nAdults take a dose of 1 capsule daily."
     finding = next(finding for finding in evaluate(text, RULES) if finding.rule.id == "CA-07")
     assert (finding.status, finding.line_ranges) == ("present", ((1, 3),))
 

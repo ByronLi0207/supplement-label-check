@@ -131,7 +131,7 @@ Confirm the actual date, any full-month translations and the date printed on the
 
 Look for a medicinal-ingredient heading and a quantitative entry.
 
-The search looks for a positive quantity and ends at the next recognized section or panel heading or a blank line. Review homeopathic and other specialized dosage or potency declarations directly.
+The search looks for a positive quantity attached to an ingredient on the same or previous line and ends at the next recognized heading or blank line. Review specialized declarations directly.
 
 - [Natural Health Products Regulations, sections 93.1(7), 93.4(c) and 93.6(1)(c)](https://laws-lois.justice.gc.ca/eng/regulations/SOR-2003-196/FullText.html#s-93.1) (accessed 2026-12-01)
 - [Health Canada labelling guidance, section 2.4, Table 6.b](https://www.canada.ca/en/health-canada/services/drugs-health-products/natural-non-prescription/legislation-guidelines/guidance-documents/labelling.html#a2.4) (accessed 2026-12-01)
@@ -144,7 +144,7 @@ The search looks for a positive quantity and ends at the next recognized section
 
 Look for a directions or dose block with a positive amount and a dosage unit.
 
-The search stays within the directions block. A quantity found only in a negated instruction needs manual review. Verify the dose, frequency, target population and duration, if specified, against the licence.
+An affirmative dose or a direct numeric dose at the opening of the directions block can supply a cue. Other quantities in the block need manual review. Compare the dose, frequency, target population and any duration with the licence.
 
 - [Natural Health Products Regulations, sections 93.1(14), 93.4(f) and 93.6(1)(f)](https://laws-lois.justice.gc.ca/eng/regulations/SOR-2003-196/FullText.html#s-93.1) (accessed 2026-12-01)
 - [Health Canada labelling guidance, section 2.4, Table 6.e](https://www.canada.ca/en/health-canada/services/drugs-health-products/natural-non-prescription/legislation-guidelines/guidance-documents/labelling.html#a2.4) (accessed 2026-12-01)
