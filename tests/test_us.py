@@ -79,6 +79,11 @@ def test_directions_and_empty_headings_do_not_supply_quantities():
         ("Supplement Facts\nServing Size 1 packet (5 g) per serving", "US-SERVING-SIZE"),
         ("Supplement Facts\nServing Size 1 capsule (about 500 mg)", "US-SERVING-SIZE"),
         ("Supplement Facts\nServing Size 2 tsp. (10 mL)", "US-SERVING-SIZE"),
+        ("Supplement Facts\nServing Size 1 gram (1000 mg)", "US-SERVING-SIZE"),
+        ("Supplement Facts\nServing Size 1 gram (950 mg)", "US-SERVING-SIZE"),
+        ("Supplement Facts\nServing Size 1 fl oz (30 mL)", "US-SERVING-SIZE"),
+        ("Supplement Facts\nServing Size 1 oz (28 g)", "US-SERVING-SIZE"),
+        ("Supplement Facts\nServing Size 2 tbsp (30 mL)", "US-SERVING-SIZE"),
         ("Supplement Facts\nServing Size 1 scoop\n(5 g)", "US-SERVING-SIZE"),
         ("Supplement Facts\nServing Size 2 capsules / 1 packet", "US-SERVING-SIZE"),
         ("Supplement Facts\nServing Size 2 capsules / 2 capsule", "US-SERVING-SIZE"),
@@ -235,6 +240,21 @@ def test_bare_dosage_in_the_body_is_not_package_quantity(heading):
             "review",
         ),
         (
+            "Report adverse events to 101 Example Orchard Way, Example Cove, OR 97000.\n"
+            "Wholesale orders only: 101 Example Orchard Way\nExample Cove OR 97000",
+            "review",
+        ),
+        (
+            "Report adverse events to P.O. Box 101, Example Cove, OR 97000.\n"
+            "Wholesale orders only: PO Box 101\nExample Cove OR 97000",
+            "review",
+        ),
+        (
+            "Report adverse events to 101 Example Orchard Way, Example Cove, OR 97000.\n"
+            "Wholesale orders only: 102 Example Orchard Way\nExample Cove OR 97000",
+            "present",
+        ),
+        (
             "Wholesale orders only:\nTelephone: 202-555-0147\n"
             "To report adverse events, call (202) 555-0147.",
             "review",
@@ -323,13 +343,26 @@ def test_facts_pointer_alone_does_not_supply_the_title():
     assert statuses("Supplement Facts: see back panel")["US-FACTS-TITLE"] == "missing"
 
 
-@pytest.mark.parametrize("heading", ["Ingredients", "Ingredients:"])
+@pytest.mark.parametrize(
+    "heading",
+    [
+        "Ingredients", "Ingredients:", "Ingredients:\nVitamin C 90 mg",
+        "Ingredients:\nVitamin C\n90 mg", "Ingredients:\nVitamin C 100%", "Ingredients:\n% Daily Value",
+    ],
+)
 def test_standalone_ingredient_column_keeps_facts_section_open(heading):
     text = f"Supplement Facts\nServing Size 2 Capsules\n{heading}\nAmount Per Serving"
     assert statuses(text)["US-AMOUNT-HEADING"] == "present"
 
 
-@pytest.mark.parametrize("heading", ["Other ingredients:", "Ingredients: Microcrystalline cellulose"])
+@pytest.mark.parametrize(
+    "heading",
+    [
+        "Other ingredients:", "Ingredients: Microcrystalline cellulose",
+        "Ingredients:\nMicrocrystalline cellulose, vegetable cellulose.",
+        "Ingredients:\n\nMicrocrystalline cellulose",
+    ],
+)
 def test_actual_ingredient_list_ends_facts_section(heading):
     text = f"Supplement Facts\n{heading}\nAmount Per Serving"
     assert statuses(text)["US-AMOUNT-HEADING"] == "missing"
@@ -385,7 +418,11 @@ def test_invalid_serving_amounts_do_not_supply_serving_size(wording):
 
 @pytest.mark.parametrize(
     "wording",
-    ["2 tablets (3 capsules)", "1 capsule / 2 capsules", "1.5 scoops\n(2 scoops)", "1 soft gelcap / 2 softgels"],
+    [
+        "2 tablets (3 capsules)", "1 capsule / 2 capsules", "1.5 scoops\n(2 scoops)", "1 soft gelcap / 2 softgels",
+        "1 gram (2 g)", "5 mL (10 mL)", "1 gram (500 mg)", "1 gram (949 mg)",
+        "1 gram (0.99 g)", "2 teaspoons (20 mL)", "1 fl oz (60 mL)",
+    ],
 )
 def test_conflicting_serving_equivalents_need_review(wording):
     text = f"Supplement Facts\nServing Size {wording}"
@@ -396,7 +433,11 @@ def test_conflicting_serving_equivalents_need_review(wording):
 
 @pytest.mark.parametrize(
     "wording",
-    ["0 capsules", "1/0 fl oz", "0 g (0 oz)", "Net: 0 g (0 oz)", "Net: 10 g (0 oz)", "120 mL (1/0 fl oz)"],
+    [
+        "0 capsules", "1/0 fl oz", "0 g (0 oz)", "Net: 0 g (0 oz)", "Net: 10 g (0 oz)", "120 mL (1/0 fl oz)",
+        "Net Wt. 10 g\n(-2 oz)", "Net Wt. 10 g\n(−2 oz)", "Net Wt. 10 g\n(0 oz)",
+        "Net Wt. 10 g\n(2.1.2 oz)", "Net Wt. 10 g\n(two oz)", "60 capsules\n(-1 g)",
+    ],
 )
 def test_invalid_declared_measures_do_not_supply_a_net_cue(wording):
     assert statuses(f"Front Panel:\n{wording}")["US-NET-QUANTITY"] == "missing"
