@@ -1,11 +1,10 @@
 """Selected text checks and review items for U.S. retail dietary supplements."""
 
-from fractions import Fraction
 import re
 from typing import Iterator, Optional
 
 from .rules import Rule, Source
-from .transcript import FRONT_PANEL, OTHER_PANELS, is_positive_quantity, quantity_value
+from .transcript import FRONT_PANEL, OTHER_PANELS, is_positive_quantity, measurements_conflict, quantity_value
 
 
 _REVIEWED = "2026-12-01"
@@ -68,26 +67,6 @@ _TEASPOON = r"(?:tsp\.?|teaspoons?(?:fuls?)?)"
 _TABLESPOON = r"(?:tbsp\.?|tablespoons?(?:fuls?)?)"
 _SMALL_WEIGHT = r"(?:mg|milligrams?|mcg|[µμ]g|micrograms?)"
 _SERVING_UNIT = rf"(?:{_FORM}|{_SCOOP}|drops?|{_TEASPOON}|{_TABLESPOON}|{_WEIGHT_UNIT}|{_SMALL_WEIGHT}|{_VOLUME_UNIT})"
-# Scales convert to grams or milliliters. NIST SP 811 Appendix B.8 supplies
-# customary mass and volume factors:
-# https://nvlpubs.nist.gov/nistpubs/Legacy/SP/nistspecialpublication811e2008.pdf
-# Nutrition-labeling spoon equivalents follow 21 CFR 101.9(b)(5)(viii).
-_SERVING_SCALES = (
-    ("mass", r"g|grams?", Fraction(1)),
-    ("mass", r"mg|milligrams?", Fraction("0.001")),
-    ("mass", r"mcg|[µμ]g|micrograms?", Fraction("0.000001")),
-    ("mass", r"kg|kilograms?", Fraction(1000)),
-    ("mass", r"oz\.?|ounces?", Fraction("28.34952")),
-    ("mass", r"lb\.?|pounds?", Fraction("453.5924")),
-    ("volume", r"mL|milliliters?", Fraction(1)),
-    ("volume", r"L|liters?", Fraction(1000)),
-    ("volume", _TEASPOON, Fraction(5)),
-    ("volume", _TABLESPOON, Fraction(15)),
-    ("volume", _FLUID_OUNCE, Fraction("29.57353")),
-    ("volume", r"pt\.?|pints?", Fraction("473.1765")),
-    ("volume", r"qt\.?|quarts?", Fraction("946.3529")),
-    ("volume", r"gal\.?|gallons?", Fraction("3785.412")),
-)
 _COUNT_UNIT = rf"(?:{_FORM}|counts?|ct\.?)"
 _NET_WEIGHT = r"net[ \t]+(?:wt\.?|weight)"
 _NET_PREFIX = rf"(?:{_NET_WEIGHT}|net(?:[ \t]+(?:contents?|quantity(?:[ \t]+of[ \t]+contents)?))?)"
@@ -97,10 +76,10 @@ _NUMBER = (
 )
 _QUANTITY = rf"(?P<quantity>{_NUMBER})"
 _SECOND_UNIT = rf"(?:{_WEIGHT_UNIT}|{_VOLUME_UNIT}|mg|milligrams?)"
+_SECOND_OPEN = r"[ \t]*(?:\n[ \t]*)?(?:(?P<paren>\()|/)[ \t]*(?:\n[ \t]*)?"
 _SECOND_MEASURE = (
-    rf"(?:[ \t]*(?:\n[ \t]*)?(?P<paren>\()[ \t]*|[ \t]*/[ \t]*)"
-    rf"(?P<secondary>{_NUMBER})[ \t]*{_SECOND_UNIT}\b"
-    rf"(?(paren)\.?(?:[ \t]+(?:each|per[ \t]+{_FORM})\b)?[ \t]*\))"
+    rf"{_SECOND_OPEN}(?P<secondary>{_NUMBER})[ \t]*(?P<secondary_unit>{_SECOND_UNIT})\b"
+    rf"(?(paren)\.?(?:[ \t]+(?P<per_unit>each|per[ \t]+{_FORM})\b)?[ \t]*\))"
 )
 _PER_DOSE = r"(?:per\b|/)[ \t]*(?:(?:daily|recommended|single|individual)[ \t]+)*(?:dose|serving)\b"
 _PACKAGE_WORDING = (
@@ -108,47 +87,49 @@ _PACKAGE_WORDING = (
     r"(?:bottles?|containers?|packages?|packets?|pouch(?:es)?|box(?:es)?|jars?)\b"
 )
 _PACKAGE_QUALIFIER = rf"(?:[ \t]*\n[ \t]*|[ \t]+){_PACKAGE_WORDING}"
-_WRAPPED_NET_MEASURE = (
-    rf"\n[ \t]*\([ \t]*(?:\n[ \t]*)?"
-    rf"(?:[+\-−]?[ \t]*[0-9.¼½¾⅓⅔⅛⅜⅝⅞]|[^\n)]*\b{_SECOND_UNIT}\b)"
+_NET_MEASURE_CUE = (
+    rf"(?:[+\-−]?[ \t]*[0-9.¼½¾⅓⅔⅛⅜⅝⅞]|(?=[^\n);|]*\b{_SECOND_UNIT}\b))"
 )
+_WRAPPED_NET_MEASURE = rf"\n[ \t]*(?:\(|/)[ \t]*(?:\n[ \t]*)?{_NET_MEASURE_CUE}"
 _NET_END = (
     rf"(?:{_PACKAGE_QUALIFIER})?[ \t]*\.?[ \t]*(?=$|[;|])"
     rf"(?!(?:[;|\n][ \t]*)+(?:\([ \t\n]*)?{_PER_DOSE})"
     rf"(?!{_WRAPPED_NET_MEASURE})"
 )
 _LINE_FLAGS = re.IGNORECASE | re.MULTILINE
-_EXPLICIT_NET = re.compile(
+_EXPLICIT_NET_START = (
     rf"^[ \t]*{_NET_PREFIX}\b[.: \t]*(?:\n[ \t]*)?"
-    rf"{_QUANTITY}[ \t]*(?:{_COUNT_UNIT}|{_WEIGHT_UNIT}|{_VOLUME_UNIT})\b"
-    rf"(?:{_SECOND_MEASURE})?{_NET_END}",
-    _LINE_FLAGS,
+    rf"{_QUANTITY}[ \t]*(?P<primary_unit>{_COUNT_UNIT}|{_WEIGHT_UNIT}|{_VOLUME_UNIT})\b"
 )
-_SUFFIX_NET = re.compile(
-    rf"^[ \t]*{_QUANTITY}[ \t]*{_WEIGHT_UNIT}\b[. \t]+{_NET_WEIGHT}\b\.?"
-    rf"(?:{_SECOND_MEASURE})?{_NET_END}",
-    _LINE_FLAGS,
+_SUFFIX_NET_START = (
+    rf"^[ \t]*{_QUANTITY}[ \t]*(?P<primary_unit>{_WEIGHT_UNIT})\b[. \t]+{_NET_WEIGHT}\b\.?"
 )
-_BARE_NET = re.compile(
-    rf"^[ \t]*{_QUANTITY}[ \t]*(?:{_COUNT_UNIT}|{_FLUID_OUNCE})\b"
-    rf"(?:{_SECOND_MEASURE})?{_NET_END}",
-    _LINE_FLAGS,
+_BARE_NET_START = rf"^[ \t]*{_QUANTITY}[ \t]*(?P<primary_unit>{_COUNT_UNIT}|{_FLUID_OUNCE})\b"
+_BARE_WEIGHT_START = rf"^[ \t]*{_QUANTITY}[ \t]*(?P<primary_unit>{_WEIGHT_UNIT})\b"
+_PAIRED_VOLUME_START = rf"^[ \t]*{_QUANTITY}[ \t]*(?P<primary_unit>{_METRIC_VOLUME})\b"
+_EXPLICIT_NET, _SUFFIX_NET, _BARE_NET, _BARE_WEIGHT = (
+    re.compile(rf"{start}(?:{_SECOND_MEASURE})?{_NET_END}", _LINE_FLAGS)
+    for start in (_EXPLICIT_NET_START, _SUFFIX_NET_START, _BARE_NET_START, _BARE_WEIGHT_START)
 )
 _PAIRED_VOLUME = re.compile(
-    rf"^[ \t]*{_QUANTITY}[ \t]*{_METRIC_VOLUME}\b[ \t]*(?:\n[ \t]*)?"
-    rf"\([ \t]*(?P<secondary>{_NUMBER})[ \t]*{_CUSTOMARY_VOLUME}\b\.?[ \t]*\){_NET_END}",
+    rf"{_PAIRED_VOLUME_START}"
+    rf"{_SECOND_OPEN}(?P<secondary>{_NUMBER})[ \t]*(?P<secondary_unit>{_CUSTOMARY_VOLUME})\b"
+    rf"(?(paren)\.?[ \t]*\)){_NET_END}",
     _LINE_FLAGS,
 )
-_BARE_WEIGHT = re.compile(
-    rf"^[ \t]*{_QUANTITY}[ \t]*{_WEIGHT_UNIT}\b(?:{_SECOND_MEASURE})?{_NET_END}",
-    _LINE_FLAGS,
+_MALFORMED_NET_PAIRS = tuple(
+    re.compile(
+        rf"{start}{_SECOND_OPEN}(?![^\n;|]*\b{_PER_DOSE}){_NET_MEASURE_CUE}[^\n;|]*{_NET_END}",
+        _LINE_FLAGS,
+    )
+    for start in (_EXPLICIT_NET_START, _SUFFIX_NET_START, _BARE_NET_START, _BARE_WEIGHT_START, _PAIRED_VOLUME_START)
 )
 _FRONT_MARKER = rf"(?:{FRONT_PANEL}\b|\[[ \t]*{FRONT_PANEL}[ \t]*:?[ \t]*\](?=[ \t:;|]|$))"
 _OTHER_MARKER = rf"(?:{OTHER_PANELS}\b|\[[ \t]*{OTHER_PANELS}[ \t]*:?[ \t]*\](?=[ \t:;|]|$))"
 _FRONT_HEADING = re.compile(rf"[ \t]*{_FRONT_MARKER}[ \t]*:?[ \t]*", re.IGNORECASE)
 _FACTS_POINTER = r"[ \t]*(?:[:;|][ \t]*)?(?:\n[ \t]*)?(?:please[ \t]+)?(?:see|refer[ \t]+to|turn[ \t]+to)\b"
 _BODY_SECTION = (
-    rf"(?:supplement[ \t]+facts\b(?!{_FACTS_POINTER})|nutrition[ \t]+facts|"
+    r"(?:nutrition[ \t]+facts|"
     r"(?:(?:suggested|recommended)[ \t]+)?(?:directions?|use|usage|dosage)|"
     r"warnings?|cautions?|precautions?|storage|other[ \t]+information|other[ \t]+ingredients|"
     r"(?:distributed|packed|manufactured)[ \t]+(?:by|for)|"
@@ -157,10 +138,10 @@ _BODY_SECTION = (
 _INGREDIENT_SECTION = r"ingredients\b(?![ \t]*(?:[|;][ \t]*)?(?:amount[ \t]+per|each[ \t]+))"
 _INGREDIENTS_WITH_TEXT = rf"{_INGREDIENT_SECTION}(?=[ \t]*:?[ \t]*[^\s:;|])"
 _BODY_BOUNDARY = rf"(?:{_BODY_SECTION}\b|{_OTHER_MARKER})"
-_BODY_HEADING = re.compile(rf"^[ \t]*(?:{_BODY_BOUNDARY}|{_INGREDIENT_SECTION})", re.IGNORECASE)
 _IDENTITY = re.compile(
-    r"^[ \t]*(?!(?:supplement|do|never|take|use|ask|consult|avoid|keep|stop|read|before|"
+    r"^(?!(?:supplement|not|do|never|take|use|ask|consult|avoid|keep|stop|read|before|"
     r"after|warning|caution|directions?)\b)"
+    r"(?![^;\n|]{0,80}\bnot[ \t]+(?:an?[ \t]+)?(?:dietary[ \t]+)?supplement\b)"
     r"(?![^;\n|]*\b(?:this|that|your|our|the)[ \t]+(?:[a-z0-9-]+[ \t]+)*supplement\b)"
     r"[a-z0-9][a-z0-9 '&(),+./-]{0,79}[ \t]+supplement"
     r"(?:[ \t]+with[ \t]+[^;\n|]+)?[ \t]*(?:[.;|]|$)",
@@ -171,11 +152,12 @@ _AMOUNT_LABEL = (
     rf"(?:amount[ \t]+per[ \t]+(?:serving|(?:{_QUANTITY}[ \t]*)?{_SERVING_UNIT})"
     rf"|each[ \t]+{_SERVING_UNIT}[ \t]+contains)"
 )
-_FACTS_TITLE = re.compile(
-    rf"^[ \t]*supplement[ \t]+facts\b(?!{_FACTS_POINTER})"
-    rf"(?=[ \t]*(?:[:;|]|$)|[ \t]+(?:{_SERVING_LABEL}|{_AMOUNT_LABEL})\b)",
-    _LINE_FLAGS,
+_FACTS_HEADING = (
+    rf"supplement[ \t]+facts\b(?!{_FACTS_POINTER})"
+    rf"(?=[ \t]*(?:[:;|]|$)|[ \t]+(?:{_SERVING_LABEL}|{_AMOUNT_LABEL})\b)"
 )
+_FACTS_TITLE = re.compile(rf"^[ \t]*{_FACTS_HEADING}", _LINE_FLAGS)
+_BODY_HEADING = re.compile(rf"^[ \t]*(?:{_BODY_BOUNDARY}|{_FACTS_HEADING}|{_INGREDIENT_SECTION})", re.IGNORECASE)
 _ROW_START = r"(?:^|[:;|])[ \t]*"
 _APPROXIMATE = r"(?:(?:about|approx(?:imately)?\.?)[ \t]+)?"
 _SERVING_EQUIVALENT = (
@@ -209,7 +191,8 @@ _WRAPPED_INGREDIENTS_LIST = (
     rf"(?![ \t]*{_FACTS_COLUMN_START})[^\s:;|]"
 )
 _FACTS_END = re.compile(
-    rf"{_ROW_START}(?:{_BODY_BOUNDARY}|{_FRONT_MARKER}|{_INGREDIENTS_WITH_TEXT}|{_WRAPPED_INGREDIENTS_LIST})",
+    rf"{_ROW_START}(?:{_BODY_BOUNDARY}|{_FACTS_HEADING}|{_FRONT_MARKER}|{_INGREDIENTS_WITH_TEXT}|"
+    rf"{_WRAPPED_INGREDIENTS_LIST})",
     _LINE_FLAGS,
 )
 _AMOUNT_HEADING = re.compile(
@@ -337,15 +320,27 @@ def _front_lines(text: str) -> Iterator[tuple[str, int, bool]]:
 
 def _match_identity(text: str) -> tuple[str, tuple[tuple[int, int], ...]]:
     for line, offset, _ in _front_lines(text):
-        match = _IDENTITY.match(line)
+        stripped = line.lstrip(" \t")
+        match = _IDENTITY.match(stripped)
         if match:
+            offset += len(line) - len(stripped)
             return "present", ((offset + match.start(), offset + match.end()),)
     return "missing", ()
 
 
-def _net_amounts_are_positive(match: re.Match) -> bool:
+def _net_pair_conflicts(match: re.Match) -> bool:
     secondary = match["secondary"]
-    return is_positive_quantity(match["quantity"]) and (secondary is None or is_positive_quantity(secondary))
+    if secondary is None:
+        return False
+    if not is_positive_quantity(secondary):
+        return True
+    primary_unit = match["primary_unit"]
+    if match.groupdict().get("per_unit") or re.fullmatch(_COUNT_UNIT, primary_unit, re.IGNORECASE):
+        return False
+    return measurements_conflict(
+        match["quantity"].replace(",", ""), primary_unit,
+        secondary.replace(",", ""), match["secondary_unit"],
+    ) is not False
 
 
 def _match_net_quantity(text: str) -> tuple[str, tuple[tuple[int, int], ...]]:
@@ -356,11 +351,20 @@ def _match_net_quantity(text: str) -> tuple[str, tuple[tuple[int, int], ...]]:
             patterns += (_PAIRED_VOLUME,)
         for pattern in patterns:
             match = pattern.match(text, offset)
-            if match and _net_amounts_are_positive(match):
-                return "present", (match.span(),)
+            if match and is_positive_quantity(match["quantity"]):
+                return ("review" if _net_pair_conflicts(match) else "present"), (match.span(),)
         weight = _BARE_WEIGHT.match(text, offset)
-        if weight and not ambiguous and _net_amounts_are_positive(weight):
-            ambiguous = (weight.span(),)
+        if weight and is_positive_quantity(weight["quantity"]):
+            if _net_pair_conflicts(weight):
+                return "review", (weight.span(),)
+            if not ambiguous:
+                ambiguous = (weight.span(),)
+            continue
+        malformed_patterns = _MALFORMED_NET_PAIRS if marked_front else _MALFORMED_NET_PAIRS[:-1]
+        for pattern in malformed_patterns:
+            match = pattern.match(text, offset)
+            if match and is_positive_quantity(match["quantity"]):
+                return "review", (match.span(),)
     return ("review", ambiguous) if ambiguous else ("missing", ())
 
 
@@ -375,44 +379,26 @@ def _count_serving_unit(unit: str) -> str:
     return aliases.get(name, name)
 
 
-def _serving_equivalent_conflicts(match: re.Match) -> bool:
-    if match["secondary"] is None:
-        return False
-    primary_unit = _count_serving_unit(match["serving_unit"])
-    secondary_unit = _count_serving_unit(match["secondary_unit"])
-    primary = quantity_value(match["quantity"].replace(",", ""))
-    secondary = quantity_value(match["secondary"].replace(",", ""))
+def _serving_amounts_conflict(
+    primary_quantity: str, primary_label_unit: str, secondary_quantity: str, secondary_label_unit: str,
+) -> Optional[bool]:
+    primary_unit = _count_serving_unit(primary_label_unit)
+    secondary_unit = _count_serving_unit(secondary_label_unit)
+    primary_quantity = primary_quantity.replace(",", "")
+    secondary_quantity = secondary_quantity.replace(",", "")
     if primary_unit and secondary_unit:
         if primary_unit != secondary_unit:
-            return "packet" not in (primary_unit, secondary_unit)
+            return None if "packet" in (primary_unit, secondary_unit) else True
+        primary = quantity_value(primary_quantity)
+        secondary = quantity_value(secondary_quantity)
         return primary is None or secondary is None or primary != secondary
-
-    primary_measure = _serving_measure(match["serving_unit"])
-    secondary_measure = _serving_measure(match["secondary_unit"])
-    if primary_measure is None or secondary_measure is None or primary_measure[0] != secondary_measure[0]:
-        return False
-    if primary is None or secondary is None:
-        return True
-    if primary_measure[1] == secondary_measure[1]:
-        return primary != secondary
-    converted_primary = primary * primary_measure[1]
-    converted_secondary = secondary * secondary_measure[1]
-    # A 5% allowance screens for clear cross-unit conflicts while preserving
-    # common rounded equivalents. It is a heuristic, not a regulatory tolerance.
-    return abs(converted_primary - converted_secondary) * 20 > max(converted_primary, converted_secondary)
+    return measurements_conflict(primary_quantity, primary_label_unit, secondary_quantity, secondary_label_unit)
 
 
-def _serving_measure(unit: str) -> Optional[tuple[str, Fraction]]:
-    for dimension, aliases, scale in _SERVING_SCALES:
-        if re.fullmatch(aliases, unit, re.IGNORECASE):
-            return dimension, scale
-    return None
-
-
-def _match_facts_cue(text: str, cue: re.Pattern) -> tuple[str, tuple[tuple[int, int], ...]]:
+def _facts_matches(text: str, cue: re.Pattern) -> Iterator[tuple[re.Match, tuple[int, int]]]:
     title = _FACTS_TITLE.search(text)
     if not title:
-        return "missing", ()
+        return
     start = title.end()
     boundary = _FACTS_END.search(text, start)
     end = boundary.start() if boundary else len(text)
@@ -420,17 +406,40 @@ def _match_facts_cue(text: str, cue: re.Pattern) -> tuple[str, tuple[tuple[int, 
         fields = match.groupdict()
         quantities = (fields.get("quantity"), fields.get("secondary"))
         if all(quantity is None or is_positive_quantity(quantity) for quantity in quantities):
-            status = "review" if cue is _SERVING_SIZE and _serving_equivalent_conflicts(match) else "present"
-            return status, ((start + match.start(), start + match.end()),)
-    return "missing", ()
+            yield match, (start + match.start(), start + match.end())
 
 
 def _match_serving_size(text: str) -> tuple[str, tuple[tuple[int, int], ...]]:
-    return _match_facts_cue(text, _SERVING_SIZE)
+    previous_rows = {}
+    for match, span in _facts_matches(text, _SERVING_SIZE):
+        quantity, unit = match["quantity"], match["serving_unit"]
+        amounts = [(quantity, unit)]
+        secondary = match["secondary"]
+        if secondary is not None:
+            secondary_unit = match["secondary_unit"]
+            if _serving_amounts_conflict(quantity, unit, secondary, secondary_unit):
+                return "review", (span,)
+            amounts.append((secondary, secondary_unit))
+        for previous, previous_span in previous_rows.values():
+            comparisons = [
+                _serving_amounts_conflict(previous_quantity, previous_unit, amount, amount_unit)
+                for previous_quantity, previous_unit in previous
+                for amount, amount_unit in amounts
+            ]
+            if True in comparisons or False not in comparisons:
+                return "review", (previous_span, span)
+        # Identical units agree exactly, so retain one row per set of spellings.
+        key = tuple("".join(amount_unit.casefold().split()).rstrip(".") for _, amount_unit in amounts)
+        previous_rows.setdefault(key, (amounts, span))
+    if previous_rows:
+        return "present", (next(iter(previous_rows.values()))[1],)
+    return "missing", ()
 
 
 def _match_amount_heading(text: str) -> tuple[str, tuple[tuple[int, int], ...]]:
-    return _match_facts_cue(text, _AMOUNT_HEADING)
+    for _, span in _facts_matches(text, _AMOUNT_HEADING):
+        return "present", (span,)
+    return "missing", ()
 
 
 def _contact_key(match: re.Match) -> tuple[str, str]:
@@ -595,9 +604,9 @@ RULES = (
             _guide("iv", "nutrition-labeling", "questions 4-5, 52"),
         ),
         matcher=_match_serving_size,
-        context="The checker screens the first recognizable Supplement Facts section. Compare the amount "
-        "against directions per eating occasion. Verify placement and whether "
-        "any abbreviation is permitted for the specific package.",
+        context="The checker screens the first recognizable Supplement Facts section. For supported cross-unit "
+        "comparisons, it flags differences greater than 5% of the larger converted amount as a screening heuristic. "
+        "Compare against the directions per eating occasion, and verify placement and permitted abbreviations.",
     ),
     Rule(
         "US-AMOUNT-HEADING",

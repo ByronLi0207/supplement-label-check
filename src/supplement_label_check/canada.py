@@ -5,7 +5,9 @@ import re
 from typing import Iterator, Optional
 
 from .rules import Rule, Source, Span
-from .transcript import FRONT_PANEL, OTHER_PANELS, SPACE_GROUPED_INTEGER, is_positive_quantity, quantity_value
+from .transcript import (
+    FRONT_PANEL, OTHER_PANELS, SPACE_GROUPED_INTEGER, is_positive_quantity, measurements_conflict, quantity_value,
+)
 
 
 _ACCESSED = "2026-12-01"
@@ -46,11 +48,20 @@ def _bulletin(article: str, description: str) -> Source:
     return Source(f"Health Canada licensing bulletin {description}", f"{_BULLETIN_BASE}{article}.html", _ACCESSED)
 
 
-_COUNT_UNIT = (
-    r"(?:tablets?|capsules?|soft[ -]?gels?|caplets?|gumm(?:y|ies)|lozenges?|"
-    r"sachets?|packets?|vials?|ampoules?|comprim[ée]s?|g[ée]lules?|"
-    r"gommes?|pastilles?|fioles?|doses?|drops?|gouttes?)"
+_COUNT_FORMS = (
+    r"tablets?|comprim[ée]s?",
+    r"capsules?|g[ée]lules?",
+    r"soft[ -]?gels?",
+    r"caplets?",
+    r"gumm(?:y|ies)|gommes?",
+    r"lozenges?|pastilles?",
+    r"sachets?|packets?",
+    r"vials?|fioles?",
+    r"ampoules?",
+    r"doses?",
+    r"drops?|gouttes?",
 )
+_COUNT_UNIT = "(?:" + "|".join(_COUNT_FORMS) + ")"
 _WEIGHT_OR_VOLUME = r"(?:kg|g|mg|mcg|[µμ]g|l|ml|cl|fl\.?[ \t]*oz|oz[ \t]+liq|oz|lb)"
 _NUMBER = rf"(?:{SPACE_GROUPED_INTEGER}|[0-9]+)(?:[.,][0-9]+)?"
 _DECIMAL = rf"(?:{_NUMBER}|[.,][0-9]+)"
@@ -207,14 +218,19 @@ _PANEL_BOUNDARY = re.compile(
     rf"{_BODY_HEADING}(?=[ \t:/|?(]|$))",
     _FLAGS,
 )
-_NET_MEASURE = rf"(?:{_COUNT_UNIT}|{_WEIGHT_OR_VOLUME})\b"
-_NET_EQUIVALENT_VALUE = rf"{_QUANTITY_VALUE}[ \t]*{_NET_MEASURE}"
-_NET_ALTERNATE = (
-    rf"(?:{_QUANTITY_SPACE}(?P<parenthesized>\()|[ \t]*/)[ \t]*"
-    rf"(?:(?P<alternate>{_QUANTITY_VALUE})[ \t]*{_NET_MEASURE}|(?(parenthesized)(?!)|{_COUNT_UNIT}\b))"
-    rf"(?(parenthesized)\.?[ \t]*\))"
+_NET_MEASURE = (
+    rf"(?:{_COUNT_UNIT}|{_WEIGHT_OR_VOLUME}|(?:kilo|milli|micro)?gram(?:me)?s?|"
+    r"(?:milli|centi)?lit(?:re|er)s?|fluid[ \t]+ounces?|onces?[ \t]+fluides?|ounces?|onces?|pounds?|livres?)\b"
 )
-_WRAPPED_NET_ALTERNATE = rf"\n[ \t]*\([ \t]*{_NET_EQUIVALENT_VALUE}"
+_NET_DELIMITER = rf"{_QUANTITY_SPACE}(?P<delimiter>\(|/){_QUANTITY_SPACE}"
+_INCOMPLETE_NET_UNIT = rf"(?![0-9.,/⁄{_QUANTITY_SIGNS}]|{_QUANTITY_SPACE}{_NET_MEASURE})[^\n)]*?"
+_NET_ALTERNATE = (
+    rf"{_NET_DELIMITER}(?:(?P<alternate>{_QUANTITY_VALUE})"
+    rf"(?:{_QUANTITY_SPACE}(?P<alternate_unit>{_NET_MEASURE})|{_INCOMPLETE_NET_UNIT})|"
+    rf"(?P<translation>{_COUNT_UNIT})\b)?"
+    rf"(?:[ \t]*\.?{_QUANTITY_SPACE}(?P<closing>\)))?"
+)
+_WRAPPED_NET_ALTERNATE = rf"\n[ \t]*[(\/]{_QUANTITY_SPACE}(?:{_QUANTITY_VALUE}|{_COUNT_UNIT}\b)"
 _CONTINUATION_SPACE = r"(?:[ \t]+|[ \t]*\n[ \t]*)"
 _PER_UNIT_CONTINUATION = (
     rf"\n[ \t]*(?:\([ \t]*)?(?:/|(?:per|par|for[ \t]+each|pour[ \t]+chaque)\b)"
@@ -222,7 +238,7 @@ _PER_UNIT_CONTINUATION = (
     rf"(?:dosage[ \t]+units?|servings?|portions?|unit[ée]s?|days?|jours?|{_COUNT_UNIT}|{_WEIGHT_OR_VOLUME})\b"
 )
 _NET_DECLARATION = (
-    rf"(?P<quantity>{_NUMBER})[ \t]*{_NET_MEASURE}(?:{_NET_ALTERNATE})?"
+    rf"(?P<quantity>{_NUMBER})[ \t]*(?P<unit>{_NET_MEASURE})(?:{_NET_ALTERNATE})?"
     rf"(?:[ \t]*{_PACKAGE_REFERENCE})?[ \t]*\.?[ \t]*$(?!{_PER_UNIT_CONTINUATION}|{_WRAPPED_NET_ALTERNATE})"
 )
 _EXPLICIT_NET_AMOUNT = re.compile(
@@ -313,6 +329,23 @@ _BARE_DOSE_PREFIX = re.compile(r"[ \t\n]*(?:(?:adults?|adultes?|children|enfants
 _CLAUSE_END = re.compile(r"(?<![0-9])\.|\.(?![0-9])|[!?;]|\b(?:but|mais)\b", _FLAGS)
 _SECTION_CONTENT = rf"(?![ \t]*(?:$|{_NEXT_HEADING}{_HEADING_END}))"
 _WRAPPED_START = r"(?::[ \t]*(?:\n[ \t]*)?|\n[ \t]*)"
+_USE_BENEFIT = r"(?:helps?|supports?|aide(?:nt)?|contribue(?:nt)?)"
+_BENEFIT_START = re.compile(rf"{_USE_BENEFIT}[ \t]+[^\n]*[^\W\d_]", _FLAGS)
+_NON_INDICATION = re.compile(
+    r"(?:(?:please|veuillez)[ \t]+)?"
+    rf"(?:(?:{_RISK}|none|no|not|never|n/?a|unknown|pending|tbd|see|refer|consult|"
+    r"read|follow|check|avoid|do[ \t]+not|don['’]t|keep[ \t]+out|use[ \t]+with[ \t]+caution|"
+    r"use[ \t]+only|for[ \t]+(?:external[ \t]+use|.{1,50}\bonly)|"
+    r"aucun[e]?|sans[ \t]+objet|ne[ \t]+pas|n['’]utilisez[ \t]+pas|"
+    r"voir|lire|consulter|consultez|se[ \t]+reporter|reportez[- \t]+vous|"
+    r"[ée]viter|[ée]vitez|tenir[ \t]+hors|hors[ \t]+de[ \t]+port[ée]e|r[ée]serv[ée]e?)\b|"
+    r"(?:(?:this|the)[ \t]+product[ \t]+|(?:children|adults?|pregnant[ \t]+women)[ \t]+)?"
+    r"(?:is|are|should|must|may|can|do)[ \t]+not\b|"
+    r"(?:ce[ \t]+produit[ \t]+|les[ \t]+(?:enfants?|adultes?)[ \t]+)?"
+    r"(?:n['’]est|ne[ \t]+(?:doit|doivent|devrait|devraient|peut|peuvent))[ \t]+pas\b|"
+    rf"{_USE_BENEFIT}[ \t]+(?:no|nothing|not(?![ \t]+only\b)|aucun[e]?|pas)\b)",
+    _FLAGS,
+)
 
 
 def _front_segments(text: str) -> Iterator[tuple[int, int, bool]]:
@@ -333,12 +366,41 @@ def _normalize_fraction_spacing(quantity: str) -> str:
 
 def _first_positive_amount(matches: Iterator[re.Match[str]]) -> Optional[re.Match[str]]:
     for match in matches:
-        alternate = match["alternate"]
-        if is_positive_quantity(match["quantity"]) and (
-            alternate is None or is_positive_quantity(_normalize_fraction_spacing(alternate))
-        ):
+        if is_positive_quantity(match["quantity"]):
             return match
     return None
+
+
+def _same_count_form(first: str, second: str) -> bool:
+    return any(re.fullmatch(form, first, _FLAGS) and re.fullmatch(form, second, _FLAGS) for form in _COUNT_FORMS)
+
+
+def _net_declaration_status(declaration: re.Match[str]) -> str:
+    alternate, translation = declaration["alternate"], declaration["translation"]
+    delimiter = declaration["delimiter"]
+    if delimiter is None:
+        return "present"
+    if alternate is None and translation is None:
+        return "review"
+    if (delimiter == "(") != bool(declaration["closing"]):
+        return "review"
+    unit = declaration["unit"]
+    if translation is not None:
+        return "present" if _same_count_form(unit, translation) else "review"
+    alternate_unit = declaration["alternate_unit"]
+    if alternate_unit is None:
+        return "review"
+    alternate = _normalize_fraction_spacing(alternate)
+    if not is_positive_quantity(alternate):
+        return "review"
+    # The shared conversion compares mass and volume; count-form synonyms compare exactly.
+    if _same_count_form(unit, alternate_unit):
+        first_count = quantity_value(declaration["quantity"])
+        return "present" if first_count is not None and first_count == quantity_value(alternate) else "review"
+    conflict = measurements_conflict(
+        declaration["quantity"], unit, alternate, alternate_unit, allow_imperial_fl_oz=True,
+    )
+    return "present" if conflict is False else "review"
 
 
 def _net_amount_cue(text: str) -> tuple[str, tuple[Span, ...]]:
@@ -350,12 +412,12 @@ def _net_amount_cue(text: str) -> tuple[str, tuple[Span, ...]]:
             continue
         if labelled or re.search(_PRODUCT_NUMBER, text[start:end], _FLAGS):
             earliest = explicit if explicit and explicit.start() < amount.start() else amount
-            return "present", (earliest.span(),)
+            return _net_declaration_status(earliest), (earliest.span(),)
         if ambiguous is None:
             ambiguous = amount.span()
 
     if explicit:
-        return "present", (explicit.span(),)
+        return _net_declaration_status(explicit), (explicit.span(),)
     return ("review", (ambiguous,)) if ambiguous else ("missing", ())
 
 
@@ -430,6 +492,35 @@ def _wrapped_block(heading: tuple[str, str]) -> re.Pattern[str]:
 
 _DIRECTION_BLOCK = _wrapped_block(_DIRECTIONS)
 _INGREDIENT_BLOCK = _wrapped_block(_MEDICINAL)
+_USE_BLOCK = re.compile(
+    rf"{_section_prefix(_USES)}(?:{_WRAPPED_START}(?={_SECTION_CONTENT})|:[ \t]*(?={_RISK}\b))"
+    rf"(?P<body>[^\n]+(?:\n|$)(?:{_SECTION_CONTENT}[^\n]+(?:\n|$))*)",
+    _FLAGS,
+)
+
+
+def _contains_indication(line: str, *, require_benefit: bool) -> bool:
+    for clause in _CLAUSE_END.split(line):
+        clause = clause.strip(" \t•–—-")
+        if _NON_INDICATION.match(clause):
+            continue
+        if require_benefit and _BENEFIT_START.match(clause):
+            return True
+        if not require_benefit and re.search(r"[^\W\d_]", clause):
+            return True
+    return False
+
+
+def _recommended_use_cue(text: str) -> tuple[str, tuple[Span, ...]]:
+    for block in _USE_BLOCK.finditer(text):
+        for line in re.finditer(r"[^\n]+", block["body"]):
+            if _contains_indication(line.group(), require_benefit=line.start() != 0):
+                return "present", ((block.start(), block.start("body") + line.end()),)
+    for line in re.finditer(r"^[ \t]*[^\n]+", text, _FLAGS):
+        content = line.group().strip()
+        if _BENEFIT_START.match(content) and _contains_indication(content, require_benefit=True):
+            return "present", (line.span(),)
+    return "missing", ()
 
 
 def _validated_amounts(matches: Iterator[re.Match[str]]) -> Iterator[tuple[re.Match[str], bool]]:
@@ -571,7 +662,8 @@ RULES = (
         context=(
             "The earliest qualifying positive whole-container declaration is shown. A standalone "
             "quantity needs evidence of front-panel context. A named net declaration is detectable "
-            "on any panel. Verify placement and any paired measurements on the package."
+            "on any panel. Unclear or conflicting paired measurements need review. "
+            "Verify placement and quantities on the package."
         ),
     ),
     Rule(
@@ -846,10 +938,10 @@ RULES = (
             _reg("93.1", "sections 93.1(8) to (9), 93.4(d) and 93.6(1)(d)"),
             _guide("a2.4", "section 2.4, Table 6.c"),
         ),
-        groups=((
-            _section_value(_USES, r"[^\W\d_]"),
-            r"^[ \t]*(?:helps?|supports?|aide(?:nt)?|contribue(?:nt)?)[ \t]+[^\n]*[^\W\d_]",
-        ),),
-        context="The licence establishes permitted claims. Valid wording may appear elsewhere on the label.",
+        matcher=_recommended_use_cue,
+        context=(
+            "Warning and navigation text alone do not supply an indication cue. The licence establishes "
+            "permitted claims. Valid wording may appear elsewhere on the label."
+        ),
     ),
 )

@@ -2,8 +2,12 @@
 
 ## Unreleased
 
-- Compare supported US mass and volume serving-size equivalents. Refer same-unit mismatches and cross-unit differences above the 5% rounding allowance for manual review. Distinguish standalone ingredient lists from facts-table columns and normalize separators when comparing reporting addresses.
-- Check wrapped net-quantity equivalents in both markets before accepting the declaration.
+- Compare supported paired net quantities in both markets, including slash and parenthetical continuations. Refer contradictory, incompatible or malformed equivalents for manual review when the primary quantity is positive, and retain the declaration's line range.
+- Compare repeated US serving declarations within the first Supplement Facts section and distinguish facts headings from narrative references. Avoid retrying the identity matcher at each leading space and exclude explicitly negated identity or use statements in the affected checks.
+- Clarify that the 5% cross-unit threshold is a screening heuristic measured against the larger converted quantity. Add a fictional US report with a cited serving-size ambiguity in the follow-up index.
+
+- Compare supported US mass and volume serving-size equivalents, using exact equality for the same unit and a 5% heuristic for cross-unit comparisons. Distinguish standalone ingredient lists from facts-table columns and normalize separators when comparing reporting addresses.
+- Check the syntax and positivity of supported wrapped net-quantity equivalents in both markets before accepting the declaration.
 - Distinguish Canadian mixing-vehicle quantities from product doses, expand concentration-only cues, and recognize bilingual lot headings and literal placeholders.
 - Show ambiguous transcript cues and routine manual checks separately in the report summary. Put the result guide on the first PDF page and verify clickable PDF link areas and index destinations during demo checks.
 
