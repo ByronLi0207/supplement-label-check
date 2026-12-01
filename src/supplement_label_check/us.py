@@ -80,10 +80,11 @@ _SECOND_MEASURE = (
     rf"(?(paren)\.?(?:[ \t]+(?:each|per[ \t]+{_FORM})\b)?[ \t]*\))"
 )
 _PER_DOSE = r"(?:per\b|/)[ \t]*(?:(?:daily|recommended|single|individual)[ \t]+)*(?:dose|serving)\b"
-_PACKAGE_QUALIFIER = (
-    r"(?:[ \t]*\n[ \t]*|[ \t]+)(?:per|in)[ \t]+(?:(?:this|the|each)[ \t]+)?"
-    r"(?:bottle|container|package|packet|pouch|box|jar)\b"
+_PACKAGE_WORDING = (
+    r"(?:(?:per|in)\b|/)[ \t]*(?:\n[ \t]*)?(?:(?:this|the|each)[ \t]+)?"
+    r"(?:bottles?|containers?|packages?|packets?|pouch(?:es)?|box(?:es)?|jars?)\b"
 )
+_PACKAGE_QUALIFIER = rf"(?:[ \t]*\n[ \t]*|[ \t]+){_PACKAGE_WORDING}"
 _NET_END = (
     rf"(?:{_PACKAGE_QUALIFIER})?[ \t]*\.?[ \t]*(?=$|[;|])"
     rf"(?!(?:[;|\n][ \t]*)+(?:\([ \t\n]*)?{_PER_DOSE})"
@@ -152,13 +153,22 @@ _ROW_START = r"(?:^|[:;|])[ \t]*"
 _FACTS_END = re.compile(
     rf"{_ROW_START}(?:{_BODY_BOUNDARY}|{_FRONT_MARKER}|{_INGREDIENTS_WITH_TEXT})", _LINE_FLAGS,
 )
+_APPROXIMATE = r"(?:(?:about|approx(?:imately)?\.?)[ \t]+)?"
+_SERVING_EQUIVALENT = (
+    rf"(?:[ \t]*(?:\n[ \t]*)?(?P<parenthesis>\()[ \t]*|[ \t]*/[ \t]*)"
+    rf"{_APPROXIMATE}(?P<secondary>{_NUMBER})[ \t]*"
+    rf"(?:{_SECOND_UNIT}|{_SERVING_UNIT}|mcg|[µμ]g|micrograms?)\b\.?"
+    r"(?(parenthesis)[ \t]*\))"
+)
+_NEXT_FACTS_ROW = r"(?:(?:servings|servs\.?)[ \t]+per[ \t]+container|amount[ \t]+per)\b"
 _SERVING_SIZE = re.compile(
     rf"{_ROW_START}{_SERVING_LABEL}[ \t]*:?[ \t]*(?:\n[ \t]*)?"
-    rf"(?P<quantity>{_NUMBER})[ \t]*{_SERVING_UNIT}\b"
-    r"(?!\.?[ \t]*(?:\([ \t]*|\([ \t]*[0-9][^\n)]*\)[ \t]*)?"
-    r"(?:[;|\n][ \t]*)*(?:(?:per|in)\b|/)[ \t]*(?:\n[ \t]*)?"
-    r"(?:(?:the|this|each)[ \t]+)?(?:containers?|bottles?|packages?)\b)",
-    re.IGNORECASE | re.MULTILINE,
+    rf"{_QUANTITY}[ \t]*{_SERVING_UNIT}\b\.?(?:{_SERVING_EQUIVALENT})?"
+    r"(?:[ \t]+per[ \t]+serving\b)?[ \t]*\.?[ \t]*"
+    rf"(?=$|[;|]|{_NEXT_FACTS_ROW})"
+    rf"(?!(?:[;|\n][ \t]*)+(?:\([ \t]*)?{_PACKAGE_WORDING})"
+    r"(?!\n[ \t]*(?:\(|/))",
+    _LINE_FLAGS,
 )
 _INGREDIENT_COLUMN = r"(?:dietary[ \t]+)?(?:ingredients?|nutrients?)"
 _DV_COLUMN = r"(?:%|percent)[ \t]*(?:of[ \t]+)?(?:daily[ \t]+value|dv)(?:[ \t]*\([ \t]*dv[ \t]*\))?"
@@ -313,8 +323,9 @@ def _match_facts_cue(text: str, cue: re.Pattern) -> tuple[str, tuple[tuple[int, 
     boundary = _FACTS_END.search(text, start)
     end = boundary.start() if boundary else len(text)
     for match in cue.finditer(text[start:end]):
-        quantity = match.groupdict().get("quantity")
-        if quantity is None or is_positive_quantity(quantity):
+        fields = match.groupdict()
+        quantities = (fields.get("quantity"), fields.get("secondary"))
+        if all(quantity is None or is_positive_quantity(quantity) for quantity in quantities):
             return "present", ((start + match.start(), start + match.end()),)
     return "missing", ()
 

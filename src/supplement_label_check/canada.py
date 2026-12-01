@@ -5,7 +5,7 @@ import re
 from typing import Iterator, Optional
 
 from .rules import Rule, Source, Span
-from .transcript import FRONT_PANEL, OTHER_PANELS, is_positive_quantity
+from .transcript import FRONT_PANEL, OTHER_PANELS, SPACE_GROUPED_INTEGER, is_positive_quantity, quantity_value
 
 
 _ACCESSED = "2026-12-01"
@@ -52,7 +52,7 @@ _COUNT_UNIT = (
     r"gommes?|pastilles?|fioles?|doses?|drops?|gouttes?)"
 )
 _WEIGHT_OR_VOLUME = r"(?:kg|g|mg|mcg|[µμ]g|l|ml|cl|fl\.?[ \t]*oz|oz[ \t]+liq|oz|lb)"
-_NUMBER = r"[0-9]+(?:[.,][0-9]+)?"
+_NUMBER = rf"(?:{SPACE_GROUPED_INTEGER}|[0-9]+)(?:[.,][0-9]+)?"
 _DECIMAL = rf"(?:{_NUMBER}|[.,][0-9]+)"
 _QUANTITY_SIGNS = r"+\-−‐‑–—±＋﹢﹣－"
 _QUANTITY_SPACE = r"[ \t]*(?:\n[ \t]*)?"
@@ -62,9 +62,11 @@ _FRACTION = (
     rf"(?:{_QUANTITY_SPACE}[/⁄]{_QUANTITY_SPACE}{_QUANTITY_SIGN}{_DECIMAL})+"
 )
 _VULGAR_FRACTION = r"(?:[0-9]+[ \t]*)?[¼½¾⅐-⅞↉]"
-_QUANTITY_TOKEN = (
-    rf"(?<![\w.,/⁄{_QUANTITY_SIGNS}])"
-    rf"(?P<quantity>{_QUANTITY_SIGN}(?:{_FRACTION}|{_VULGAR_FRACTION}|{_DECIMAL}))"
+_QUANTITY_VALUE = rf"{_QUANTITY_SIGN}(?:{_FRACTION}|{_VULGAR_FRACTION}|{_DECIMAL})"
+_QUANTITY_TOKEN = rf"(?<![\w.,/⁄{_QUANTITY_SIGNS}])(?P<quantity>{_QUANTITY_VALUE})"
+_DOSE_RANGE = (
+    rf"(?:{_QUANTITY_SPACE}(?:[-‐‑–—]|\b(?:to|[àa])\b){_QUANTITY_SPACE}"
+    rf"(?P<upper>{_QUANTITY_VALUE}))?"
 )
 _DOSE_UNIT = rf"(?:{_COUNT_UNIT}|{_WEIGHT_OR_VOLUME}|tsp|tbsp|teaspoons?|tablespoons?|cuill[èe]res?)"
 _AMOUNT_UNIT = rf"(?:{_WEIGHT_OR_VOLUME}|i\.?u\.?|u\.?i\.?|cfu|ufc|%)"
@@ -106,6 +108,11 @@ _NON_MEDICINAL = (
     r"(?:autres?[ \t]+)?ingr[ée]dients?[ \t]+non[- \t]m[ée]dicin(?:al|aux)",
 )
 _OTHER_INGREDIENTS = (r"other[ \t]+ingredients?", r"autres[ \t]+ingr[ée]dients?")
+_NUTRITION = (
+    r"nutrition(?:al)?[ \t]+(?:information|facts?)",
+    r"(?:renseignements?[ \t]+nutritionnels?|informations?[ \t]+nutritionnelles?|"
+    r"(?:tableau[ \t]+de[ \t]+la[ \t]+)?valeur[ \t]+nutritive)",
+)
 _USES = (
     r"use(?:s|\(s\))?|purpose|(?:recommended|suggested)[ \t]+uses?(?:[ \t]+or[ \t]+purpose)?",
     r"usages?(?:[ \t]+recommand[ée]s?)?|emplois?[ \t]+recommand[ée]s?|"
@@ -139,7 +146,8 @@ _FRONT_PANEL = (
 _NON_FRONT_PANEL = (
     OTHER_PANELS,
     r"(?:panneau|face)[ \t]+(?:arri[èe]re|lat[ée]rale?|d['’]informations?|de[ \t]+renseignements|"
-    r"(?:de[ \t]+)?(?:gauche|droite)|lat[ée]rale?[ \t]+(?:gauche|droite))",
+    r"(?:de[ \t]+)?(?:gauche|droite)|lat[ée]rale?[ \t]+(?:gauche|droite)|"
+    r"(?:du[ \t]+)?(?:dessus|dessous)|sup[ée]rieure?|inf[ée]rieure?)|dessus|dessous",
 )
 _PACKAGE = r"(?:bottles?|containers?|packages?|flacons?|bouteilles?|bo[îi]tes?|emballages?)"
 _PACKAGE_REFERENCE = (
@@ -174,7 +182,8 @@ _NON_FRONT_HEADING = _panel_heading(_NON_FRONT_PANEL)
 _CONTACT_HEADING = _bilingual_heading(_CONTACT)
 _USES_BOUNDARY = rf"{_bilingual_heading(_USES)}(?=[ \t]*(?:\([^\n)]*\)[ \t]*)?(?:[:/|–—-]|$))"
 _BODY_HEADING = (
-    rf"(?:{_section_items(_MEDICINAL, _NON_MEDICINAL, _OTHER_INGREDIENTS, _DIRECTIONS, _STORAGE)}|{_USES_BOUNDARY}|"
+    rf"(?:{_section_items(_MEDICINAL, _NON_MEDICINAL, _OTHER_INGREDIENTS, _NUTRITION, _DIRECTIONS, _STORAGE)}|"
+    rf"{_USES_BOUNDARY}|"
     rf"{_CONTACT_HEADING}|{_RISK}|"
     r"other[ \t]+information|autres[ \t]+renseignements|product[ \t]+facts|info[- ]produit|"
     r"drug[ \t]+facts|info[- ]m[ée]dicament)"
@@ -225,7 +234,7 @@ _EXPIRY_DECLARATION = re.compile(
 _PACKAGE_QUALIFIER = rf"[ \t]*(?:\n[ \t]*)?{_PACKAGE_REFERENCE}"
 _QUANTITY_UNIT_GAP = rf"[ \t]*(?:\n[ \t]*(?!{_NEXT_HEADING}{_HEADING_END}))?"
 _DOSE_AMOUNT = re.compile(
-    rf"{_QUANTITY_TOKEN}{_QUANTITY_UNIT_GAP}{_DOSE_UNIT}\b(?!{_PACKAGE_QUALIFIER})", _FLAGS
+    rf"{_QUANTITY_TOKEN}{_DOSE_RANGE}{_QUANTITY_UNIT_GAP}{_DOSE_UNIT}\b(?!{_PACKAGE_QUALIFIER})", _FLAGS
 )
 _INGREDIENT_AMOUNT = re.compile(
     rf"{_QUANTITY_TOKEN}{_QUANTITY_UNIT_GAP}{_AMOUNT_UNIT}(?!\w|{_PACKAGE_QUALIFIER})", _FLAGS
@@ -237,6 +246,8 @@ _INGREDIENT_AGGREGATE = re.compile(
 )
 _DOSE_NEGATION = re.compile(
     r"\b(?:do[ \t\n]+not|don['’]t|never|no[ \t\n]+more[ \t\n]+than|"
+    r"(?:should|must|may|can|could|will|would|shall)[ \t\n]+not|cannot|"
+    r"(?:shouldn|mustn|can|couldn|won|wouldn|shan)['’]t|"
     r"(?:ne[ \t\n]+|n['’])(?:[^\W\d_]+[ \t\n]+){0,4}(?:pas|jamais)|"
     r"pas[ \t\n]+plus[ \t\n]+de|sans[ \t\n]+d[ée]passer|"
     r"(?:stop|avoid|discontinue)[ \t\n]+(?:taking|using|giving|consuming)|"
@@ -244,9 +255,13 @@ _DOSE_NEGATION = re.compile(
     _FLAGS,
 )
 _DOSE_ACTION = re.compile(
-    r"\b(?:take|use|swallow|chew|drink|apply|administer|give|dissolve|mix|consume|"
+    r"\A[ \t\n]*(?:(?:if|when|to|si|lorsque|pour|afin[ \t]+de)\b[^,\n]*,[ \t\n]*)?"
+    r"(?:(?:for[ \t]+|pour[ \t]+)?(?:les[ \t]+)?(?:adults?|adultes?|children|enfants?|adolescents?)"
+    r"(?:[ \t]*[:,][ \t\n]*|[ \t\n]+))?"
+    r"(?:(?:should|must|may|can|doit|doivent|devrait|devraient|peut|peuvent)[ \t\n]+)?"
+    r"(?:take|use|swallow|chew|drink|apply|administer|give|dissolve|mix|consume|"
     r"prendre|prenez|utiliser|utilisez|avaler|avalez|m[âa]cher|m[âa]chez|boire|buvez|"
-    r"appliquer|appliquez|administrer|administrez|consommer|consommez)"
+    r"appliquer|appliquez|administrer|administrez|consommer|consommez)\b"
     r"(?:[ \t\n]+(?:about|approximately|environ|orally|by mouth|par voie orale|a dose of|une dose de))?"
     r"[ \t\n]*\Z",
     _FLAGS,
@@ -370,8 +385,15 @@ _INGREDIENT_BLOCK = _wrapped_block(_MEDICINAL)
 def _validated_amounts(matches: Iterator[re.Match[str]]) -> Iterator[re.Match[str]]:
     for amount in matches:
         quantity = re.sub(r"[ \t\n]*([/⁄])[ \t\n]*", r"\1", amount["quantity"])
-        if is_positive_quantity(quantity):
-            yield amount
+        if not is_positive_quantity(quantity):
+            continue
+        upper = amount["upper"] if "upper" in amount.re.groupindex else None
+        if upper is not None:
+            upper = re.sub(r"[ \t\n]*([/⁄])[ \t\n]*", r"\1", upper)
+            low, high = quantity_value(quantity), quantity_value(upper)
+            if low is None or high is None or not 0 < low <= high:
+                continue
+        yield amount
 
 
 def _ingredient_row_prefix(text: str, body_start: int, amount_start: int) -> str:
@@ -519,7 +541,7 @@ RULES = (
     Rule(
         id="CA-07",
         title="Directions and dose amount",
-        detail="Look for a directions or dose block with a positive amount and a dosage unit.",
+        detail="Look for a directions or dose block with a positive amount or ordered range and a dosage unit.",
         sources=(
             _reg("93.1", "sections 93.1(14), 93.4(f) and 93.6(1)(f)"),
             _guide("a2.4", "section 2.4, Table 6.e"),

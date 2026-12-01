@@ -164,6 +164,18 @@ def test_positive_amounts_preserve_the_complete_evidence_range(text, rule_id, li
     assert (finding.status, finding.line_ranges) == ("present", lines)
 
 
+@pytest.mark.parametrize("quantity", ["1 000", "1\u202f000", "1\u00a0000", "1 000,5"])
+def test_positive_grouped_ingredient_quantities_are_detectable(quantity):
+    assert statuses(f"Medicinal ingredients\nVitamin C {quantity} mg")["CA-06"] == "present"
+
+
+@pytest.mark.parametrize("quantity", ["\u22121 500", "\u22121\u202f500", "-1\u00a0500", "0 000"])
+def test_grouped_quantities_cannot_contribute_unsigned_or_positive_tails(quantity):
+    ingredient = statuses(f"Medicinal ingredients\nVitamin C {quantity} mg")
+    dose = statuses(f"Directions: Take {quantity} mg daily.")
+    assert ingredient["CA-06"] == dose["CA-07"] == "missing"
+
+
 @pytest.mark.parametrize(
     "heading", ["Other ingredients:", "Autres ingr\u00e9dients", "Autres ingr\u00e9dients / Other ingredients:",
                 "Other non-medicinal ingredients:", "Autres ingr\u00e9dients non m\u00e9dicinaux:"]
@@ -185,6 +197,13 @@ def test_named_medicinal_block_retains_qualified_quantity_before_other_ingredien
     text = "Medicinal ingredients\nVitamin C 10 mg\nOther ingredients:\nCellulose 100 mg"
     finding = next(finding for finding in evaluate(text, RULES) if finding.rule.id == "CA-06")
     assert (finding.status, finding.line_ranges) == ("present", ((1, 2),))
+
+
+@pytest.mark.parametrize("heading", ["Nutrition information:", "Nutrition Facts", "Renseignements nutritionnels :",
+                                     "Tableau de la valeur nutritive"])
+def test_nutrition_information_ends_medicinal_ingredient_context(heading):
+    text = f"Medicinal ingredients\nVitamin C\n{heading}\n50 mg"
+    assert statuses(text)["CA-06"] == "missing"
 
 
 @pytest.mark.parametrize(
@@ -231,6 +250,12 @@ def test_left_and_right_panels_end_inherited_context(panel):
         "CA-22": f"Uses:\n{panel}\nGeneral information.",
     }
     assert {rule: statuses(text)[rule] for rule, text in inputs.items()} == dict.fromkeys(inputs, "missing")
+
+
+@pytest.mark.parametrize("panel", ["Top panel:", "[Bottom panel]", "Panneau du dessus :", "Face inf\u00e9rieure :"])
+def test_top_and_bottom_markers_bound_front_panel_and_ingredient_cues(panel):
+    assert statuses(f"Front panel:\nNPN 00000000\n{panel}\n60 capsules")["CA-03"] == "missing"
+    assert statuses(f"Medicinal ingredients\nVitamin C\n{panel}\n50 mg")["CA-06"] == "missing"
 
 
 @pytest.mark.parametrize(
@@ -402,6 +427,49 @@ def test_direct_bare_dose_remains_detectable(text):
 
 def test_dose_evidence_selects_the_affirmative_clause():
     text = "Directions:\nAvoid taking 2 capsules daily.\nAdults take a dose of 1 capsule daily."
+    finding = next(finding for finding in evaluate(text, RULES) if finding.rule.id == "CA-07")
+    assert (finding.status, finding.line_ranges) == ("present", ((1, 3),))
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["Directions: Children should not take 2 capsules daily.", "Directions: Adults mustn't take 2 capsules daily.",
+     "Directions: Adults cannot take 2 capsules daily.", "Directions: Most people use 2 tablets daily.",
+     "Directions: Adults usually take 2 capsules daily.", "Directions: In trials, participants take 2 capsules daily.",
+     "Mode d'emploi : Les enfants ne devraient pas prendre 2 g\u00e9lules.",
+     "Mode d'emploi : Certains adultes prennent 2 g\u00e9lules."],
+)
+def test_modal_negation_and_descriptive_doses_need_manual_review(text):
+    assert statuses(text)["CA-07"] == "review"
+
+
+def test_affirmative_recommendation_wins_after_modal_negation():
+    text = "Directions:\nChildren should not take 2 capsules daily.\nAdults should take 1 capsule daily."
+    finding = next(finding for finding in evaluate(text, RULES) if finding.rule.id == "CA-07")
+    assert (finding.status, finding.line_ranges) == ("present", ((1, 3),))
+
+
+@pytest.mark.parametrize(
+    "text,expected",
+    [
+        ("Directions: Take 1\u20132 capsules daily.", "present"),
+        ("Directions: Take 1-2 capsules daily.", "present"),
+        ("Directions: Adults should take 1 to 2 capsules daily.", "present"),
+        ("Mode d'emploi : Adultes, prendre 0,5 \u00e0 1,5 mL par jour.", "present"),
+        ("Directions: Take 2\u20131 capsules daily.", "missing"),
+        ("Directions: Take 2 to 1 capsules daily.", "missing"),
+        ("Directions: Take 1 100 to 900 mg daily.", "missing"),
+        ("Directions: Take 0 to 2 capsules daily.", "missing"),
+        ("Directions: Take 1 to -2 capsules daily.", "missing"),
+        ("Directions: Children should not take 1\u20132 capsules daily.", "review"),
+    ],
+)
+def test_direction_ranges_need_positive_ordered_endpoints_and_affirmative_context(text, expected):
+    assert statuses(text)["CA-07"] == expected
+
+
+def test_wrapped_dose_range_preserves_both_evidence_lines():
+    text = "Directions: Take\n1\u2013\n2 capsules daily."
     finding = next(finding for finding in evaluate(text, RULES) if finding.rule.id == "CA-07")
     assert (finding.status, finding.line_ranges) == ("present", ((1, 3),))
 

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Validate explicit US serving-size equivalents and use the same package terms for serving-size exclusions and net-quantity cues.
+- Recognize Canadian affirmative dose ranges and grouped quantities. Refer modal negations and descriptive dose statements for review. Stop ingredient searches at nutrition headings and recognize top and bottom panel markers in both markets.
+- Add a runnable Canadian walkthrough that generates a bilingual transcript and checks wrapped evidence in both report formats.
+- Include the verification scripts in the source distribution and smoke-test a wheel built from it. Recognize GitHub no-reply email formats in Git author and committer email fields.
+
 - Require Canadian dose quantities to come from an affirmative instruction or a direct dose declaration. Bind medicinal quantities to named ingredients and stop at non-medicinal headings.
 - Recognize Canadian lot and expiry values wrapped onto the next line and validate expiry dates against the calendar.
 - Distinguish US Supplement Facts navigation text and column labels from section boundaries. Check package qualifiers on serving sizes and bind contact restrictions and address components to the relevant contact.

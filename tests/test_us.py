@@ -63,6 +63,7 @@ def test_directions_and_empty_headings_do_not_supply_quantities():
         ("6 oz Net wt. (170 g)", "US-NET-QUANTITY"),
         ("Front Panel:\n120 mL (4 fl oz)", "US-NET-QUANTITY"),
         ("60 capsules per bottle", "US-NET-QUANTITY"),
+        ("Net Contents: 20 capsules per box", "US-NET-QUANTITY"),
         ("Net Contents: 2 packets (10 g each)", "US-NET-QUANTITY"),
         ("Net wt. 5.2 oz\n(147 g)", "US-NET-QUANTITY"),
         ("Net wt. 1 1/2 oz (42.5 g)", "US-NET-QUANTITY"),
@@ -76,6 +77,11 @@ def test_directions_and_empty_headings_do_not_supply_quantities():
         ("Supplement Facts\nServing Size ½ teaspoonful", "US-SERVING-SIZE"),
         ("Supplement Facts\nServing Size 2 tsp.", "US-SERVING-SIZE"),
         ("Supplement Facts\nServing Size 1 packet (5 g) per serving", "US-SERVING-SIZE"),
+        ("Supplement Facts\nServing Size 1 capsule (about 500 mg)", "US-SERVING-SIZE"),
+        ("Supplement Facts\nServing Size 2 tsp. (10 mL)", "US-SERVING-SIZE"),
+        ("Supplement Facts\nServing Size 1 scoop\n(5 g)", "US-SERVING-SIZE"),
+        ("Supplement Facts\nServing Size 2 capsules / 1 packet", "US-SERVING-SIZE"),
+        ("Supplement Facts\nServing Size 2 capsules Servings Per Container: 30", "US-SERVING-SIZE"),
         ("[Front panel]\nVitamin C Supplement", "US-IDENTITY"),
         ("[Front panel]\n120 mL (4 fl oz)", "US-NET-QUANTITY"),
         ("Supplement Facts | Amount per 2 Capsules", "US-AMOUNT-HEADING"),
@@ -264,7 +270,7 @@ def test_contextual_cue_ranges_point_to_the_actual_evidence():
     "heading",
     [
         "Directions:", "Back Panel", "Side Panel", "Information Panel:", "Left Panel:", "Right Panel:",
-        "[Back Panel]", "[Left Panel]:", "[Right Panel:]", "[Front Panel]",
+        "[Back Panel]", "[Left Panel]:", "[Right Panel:]", "[Front Panel]", "Top Panel:", "[Bottom Panel]",
     ],
 )
 def test_facts_cues_do_not_cross_panel_or_section_boundaries(heading):
@@ -350,6 +356,11 @@ def test_per_dose_amounts_do_not_supply_net_quantity(wording):
         "2 capsules / bottle", "2 capsules\nper bottle", "2 capsules (5 g)\nper bottle",
         "2 capsules;\nper bottle",
         "2 tsp. per container", "2 tbsp.\nper bottle", "2 tsp. (10 mL) per package",
+        "20 capsules per box", "20 capsules per boxes", "60 capsules per jar", "30 capsules / pouch",
+        "20 capsules (5 g) per packet", "2 tsp.\nper pouch",
+        "1 capsule (0 g)", "1 capsule (-2 g)", "1 capsule (−2 g)", "1 capsule (1/0 g)",
+        "1 capsule (two g)", "1 capsule (5.0.1 g)", "1 capsule (2)", "1 capsule (2 g",
+        "1 capsule\n(−2 g)", "1 capsule / 0 g", "1 capsule\n(0 g)",
     ],
 )
 def test_invalid_serving_amounts_do_not_supply_serving_size(wording):
@@ -364,7 +375,10 @@ def test_invalid_declared_measures_do_not_supply_a_net_cue(wording):
     assert statuses(f"Front Panel:\n{wording}")["US-NET-QUANTITY"] == "missing"
 
 
-@pytest.mark.parametrize("panel", ["Left Panel", "Right Panel", "[Back Panel]", "[Left Panel:]", "[Right Panel]"])
+@pytest.mark.parametrize(
+    "panel",
+    ["Left Panel", "Right Panel", "[Back Panel]", "[Left Panel:]", "[Right Panel]", "Top Panel", "[Bottom Panel]"],
+)
 @pytest.mark.parametrize("wording", ["60 Capsules", "Net Wt. 5.2 oz (147 g)"])
 def test_net_quantity_does_not_borrow_from_later_panels(panel, wording):
     text = f"Front Panel:\nVitamin C Supplement\n{panel}:\n{wording}"
