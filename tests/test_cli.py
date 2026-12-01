@@ -190,3 +190,31 @@ def test_report_prioritizes_applicability_and_links_other_manual_checks(
     assert all(category in page_text for category in categories)
     assert all(rule_id in page_text for rule_id in priority + manual)
     assert sum("/Dest" in ref.get_object() for ref in first_page["/Annots"]) >= len(priority + manual)
+
+
+def test_cli_keeps_wrapped_bilingual_cues_with_their_panel_markers(tmp_path):
+    label = tmp_path / "label.txt"
+    label.write_text(
+        "Front panel / Panneau avant:\n"
+        "Demonstration Vitamin C\n"
+        "60 capsules\n"
+        "Back panel | Panneau arri\u00e8re:\n"
+        "Medicinal ingredients / Ingr\u00e9dients m\u00e9dicinaux:\n"
+        "Vitamin C\n"
+        "100 mg per capsule\n"
+        "Left panel / Panneau gauche:\n"
+        "Directions | Mode d'emploi:\n"
+        "Use 1\n"
+        "capsule daily.\n",
+        encoding="utf-8",
+    )
+    output = tmp_path / "output"
+
+    run = run_cli("ca", label, output)
+
+    assert run.returncode == 0, run.stderr
+    markdown = (output / "report.md").read_text(encoding="utf-8")
+    ingredient = markdown.split("### CA-06 |", 1)[1].split("### CA-07 |", 1)[0]
+    directions = markdown.split("### CA-07 |", 1)[1].split("### CA-08 |", 1)[0]
+    assert "First cue match at lines 5-7" in ingredient
+    assert "First cue match at lines 9-11" in directions

@@ -82,7 +82,7 @@ First cue match at line 3
 
 Look for a count or a weight or volume declaration for the immediate container.
 
-The earliest qualifying whole-container declaration is shown. A standalone quantity needs evidence of front-panel context. A named net declaration is detectable on any panel. Verify placement and any paired measurements on the package.
+The earliest qualifying positive whole-container declaration is shown. A standalone quantity needs evidence of front-panel context. A named net declaration is detectable on any panel. Verify placement and any paired measurements on the package.
 
 First cue match at line 2
 
@@ -97,7 +97,7 @@ First cue match at line 2
 
 Look for a lot designation and its associated code.
 
-Placeholder wording needs manual review. Confirm that the code identifies the batch and appears on the required labels.
+Placeholder wording or an ambiguous code needs manual review. Confirm that the code identifies the batch and appears on the required labels.
 
 First cue match at line 6
 
@@ -142,7 +142,7 @@ First cue match at lines 10-11
 
 Look for a directions or dose block with a numeric amount and a dosage unit.
 
-The search stays within the directions block. Verify the dose, frequency, target population and duration, if specified, against the licence.
+The search stays within the directions block. A quantity found only in a negated instruction needs manual review. Verify the dose, frequency, target population and duration, if specified, against the licence.
 
 First cue match at line 17
 

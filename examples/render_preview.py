@@ -1,5 +1,6 @@
-"""Render the tracked README preview from the committed US gap report."""
+"""Render or verify the README preview from the committed US gap report."""
 
+import argparse
 from hashlib import sha256
 from pathlib import Path
 from xml.etree import ElementTree
@@ -11,8 +12,7 @@ REPORTS = Path(__file__).resolve().parent / "reports"
 SVG_NAMESPACE = "http://www.w3.org/2000/svg"
 
 
-def main():
-    pdf = (REPORTS / "us-gaps.pdf").read_bytes()
+def render_preview(pdf: bytes) -> str:
     with pymupdf.open("pdf", pdf) as document:
         page = document[0]
         result_guide = page.search_for("Result guide")
@@ -26,15 +26,30 @@ def main():
     title = ElementTree.Element(f"{{{SVG_NAMESPACE}}}title")
     title.text = "US supplement label gap report excerpt"
     preview.insert(0, title)
+    x, y, width, height = preview.attrib["viewBox"].split()
     preview.insert(1, ElementTree.Element(
         f"{{{SVG_NAMESPACE}}}rect",
-        {"width": "100%", "height": "100%", "fill": "#ffffff"},
+        {"x": x, "y": y, "width": width, "height": height, "fill": "#ffffff"},
     ))
     ElementTree.register_namespace("", SVG_NAMESPACE)
     ElementTree.register_namespace("xlink", "http://www.w3.org/1999/xlink")
     ElementTree.indent(preview)
+    return ElementTree.tostring(preview, encoding="unicode") + "\n"
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--check", action="store_true", help="verify the preview without writing")
+    args = parser.parse_args()
+    pdf = (REPORTS / "us-gaps.pdf").read_bytes()
+    expected = render_preview(pdf)
     path = REPORTS / "us-gaps-preview.svg"
-    path.write_text(ElementTree.tostring(preview, encoding="unicode") + "\n", encoding="utf-8")
+    if args.check:
+        if not path.is_file() or path.read_text(encoding="utf-8") != expected:
+            parser.exit(1, "The US gap preview artwork differs. Run python examples/render_preview.py.\n")
+        print("US gap preview artwork matches a fresh render.")
+    else:
+        path.write_text(expected, encoding="utf-8")
 
 
 if __name__ == "__main__":
