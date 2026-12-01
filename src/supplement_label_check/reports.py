@@ -1,7 +1,9 @@
 """Render the same checklist content as Markdown and PDF."""
 
 from dataclasses import dataclass
+from importlib.metadata import PackageNotFoundError, version
 from io import BytesIO
+from typing import Optional
 from xml.sax.saxutils import escape, quoteattr
 
 from reportlab.lib import colors
@@ -10,7 +12,7 @@ from reportlab.lib.styles import ParagraphStyle
 from reportlab.pdfgen import canvas
 from reportlab.platypus import KeepTogether, Paragraph, SimpleDocTemplate
 
-from .rules import Finding
+from .rules import RULESET_REVISION, Finding
 
 
 DISCLAIMER = (
@@ -19,6 +21,11 @@ DISCLAIMER = (
 )
 APPLICABILITY_HEADING = "Check applicability first"
 MANUAL_HEADING = "Manual check index"
+try:
+    _PACKAGE_VERSION = version("supplement-label-check")
+except PackageNotFoundError:
+    _PACKAGE_VERSION = "uninstalled"
+_VERSION_LINE = f"Supplement Label Check {_PACKAGE_VERSION} | Ruleset revision {RULESET_REVISION}"
 
 STATUS = {
     "present": ("Cue found", "Inspect the first cue matches in context."),
@@ -32,6 +39,7 @@ class Report:
     market: str
     scope: str
     findings: tuple[Finding, ...]
+    review_id: Optional[str] = None
 
     def summary(self) -> tuple[str, ...]:
         return tuple(
@@ -94,8 +102,11 @@ def _evidence(finding: Finding) -> str:
 def markdown_report(report: Report) -> str:
     lines = [
         "# Supplement label gap report", "", f"**{report.market}**", "", DISCLAIMER, "",
-        report.scope, "", " | ".join(report.summary()), "",
+        report.scope, "", _VERSION_LINE, "",
     ]
+    if report.review_id is not None:
+        lines.extend((f"Review ID: `{report.review_id}`", ""))
+    lines.extend((" | ".join(report.summary()), ""))
     applicability = _manual_checks(report, priority=True)
     if applicability:
         lines.extend((f"## {APPLICABILITY_HEADING}", ""))
@@ -182,8 +193,11 @@ def pdf_report(report: Report) -> bytes:
         Paragraph(escape(report.market), subtitle),
         Paragraph(escape(DISCLAIMER), body),
         Paragraph(escape(report.scope), body),
-        Paragraph("<b>" + escape(" | ".join(report.summary())) + "</b>", body),
+        Paragraph(escape(_VERSION_LINE), source_style),
     ]
+    if report.review_id is not None:
+        story.append(Paragraph(f"Review ID: {escape(report.review_id)}", source_style))
+    story.append(Paragraph("<b>" + escape(" | ".join(report.summary())) + "</b>", body))
     applicability = _manual_checks(report, priority=True)
     if applicability:
         story.extend((

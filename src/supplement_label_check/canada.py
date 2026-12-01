@@ -68,8 +68,11 @@ _DOSE_RANGE = (
     rf"(?:{_QUANTITY_SPACE}(?:[-‐‑–—]|\b(?:to|[àa])\b){_QUANTITY_SPACE}"
     rf"(?P<upper>{_QUANTITY_VALUE}))?"
 )
-_DOSE_UNIT = rf"(?:{_COUNT_UNIT}|{_WEIGHT_OR_VOLUME}|tsp|tbsp|teaspoons?|tablespoons?|cuill[èe]res?)"
-_AMOUNT_UNIT = rf"(?:{_WEIGHT_OR_VOLUME}|i\.?u\.?|u\.?i\.?|cfu|ufc|%)"
+_DOSE_UNIT = (
+    rf"(?:{_COUNT_UNIT}|{_WEIGHT_OR_VOLUME}|tsp|tbsp|teaspoons?|tablespoons?|cuill[èe]res?|"
+    r"cups?|tasses?|scoops?|mesurettes?)"
+)
+_AMOUNT_UNIT = rf"(?:{_WEIGHT_OR_VOLUME}|i\.?u\.?|u\.?i\.?|cfu|ufc|ppm|ppb|%)"
 _EXPIRY_HEADING = (
     r"(?:exp\.?|expir(?:y(?:[ \t]+date)?|ation(?:[ \t]+date)?|es)|"
     r"date[ \t]+(?:de[ \t]+p[ée]remption|d['’]expiration)|p[ée]remption)"
@@ -236,12 +239,39 @@ _QUANTITY_UNIT_GAP = rf"[ \t]*(?:\n[ \t]*(?!{_NEXT_HEADING}{_HEADING_END}))?"
 _DOSE_AMOUNT = re.compile(
     rf"{_QUANTITY_TOKEN}{_DOSE_RANGE}{_QUANTITY_UNIT_GAP}{_DOSE_UNIT}\b(?!{_PACKAGE_QUALIFIER})", _FLAGS
 )
+_CONCENTRATION_MEASURE = (
+    rf"(?:{_WEIGHT_OR_VOLUME}|(?:kilo|milli|micro)?gram(?:me)?s?|(?:milli|centi)?lit(?:re|er)s?)"
+)
+_CONCENTRATION_BASIS = (
+    rf"{_QUANTITY_SPACE}(?:\([ \t]*)?(?:(?:/|(?:per|par|in|dans)\b)[ \t]*"
+    rf"(?:{_NUMBER}[ \t]*)?{_CONCENTRATION_MEASURE}\b|[wmv][ \t]*/[ \t]*[wmv]\b)"
+)
 _INGREDIENT_AMOUNT = re.compile(
-    rf"{_QUANTITY_TOKEN}{_QUANTITY_UNIT_GAP}{_AMOUNT_UNIT}(?!\w|{_PACKAGE_QUALIFIER})", _FLAGS
+    rf"{_QUANTITY_TOKEN}{_QUANTITY_UNIT_GAP}(?P<ingredient_unit>{_AMOUNT_UNIT})(?!\w|{_PACKAGE_QUALIFIER})"
+    rf"(?P<basis>{_CONCENTRATION_BASIS})?",
+    _FLAGS,
 )
 _INGREDIENT_AGGREGATE = re.compile(
     r"^(?:(?:total(?:e|es|s)?|totaux|(?:total[ \t]+)?(?:amount|quantity)|quantit[ée]s?)\b|"
     r"(?:each|per|par|pour[ \t]+chaque)\b|serving[ \t]+size\b|contains?\b|contient\b)",
+    _FLAGS,
+)
+_INGREDIENT_NAVIGATION = re.compile(
+    r"\b(?:see|refer[ \t]+to|consult|voir|consulte[rz]|reportez[- \t]+vous)\b[^\n]*"
+    r"\b(?:panel|label|side|packages?|packets?|cartons?|bottles?|above|below|"
+    r"panneau|face|[ée]tiquette|emballage|flacon|ci[- \t]dessus|ci[- \t]dessous)\b",
+    _FLAGS,
+)
+_DOSE_VEHICLE = re.compile(
+    rf"{_QUANTITY_SPACE}(?:(?:of|de|du|des)[ \t]+)?(?:[dl]['’])?"
+    r"(?:(?:cold|warm|hot|plain|fresh|froide?|chaude?|ti[èe]de)[ \t]+)?"
+    r"(?:water(?![-‑])|milk(?![ \t-]+thistle\b)|juice|broth|yogurt|diluent|solvent|carrier|"
+    r"eau|lait|jus|bouillon|yogourt|diluant|solvant)\b",
+    _FLAGS,
+)
+_DOSE_PRODUCT = re.compile(
+    rf"{_QUANTITY_SPACE}(?:of[ \t]+(?:(?:this|the)[ \t]+)?|de[ \t]+(?:ce[ \t]+)?|du[ \t]+)?"
+    r"(?:product|supplement|produit|suppl[ée]ment)\b",
     _FLAGS,
 )
 _DOSE_NEGATION = re.compile(
@@ -261,7 +291,8 @@ _DOSE_ACTION = re.compile(
     r"(?:(?:should|must|may|can|doit|doivent|devrait|devraient|peut|peuvent)[ \t\n]+)?"
     r"(?:take|use|swallow|chew|drink|apply|administer|give|dissolve|mix|consume|"
     r"prendre|prenez|utiliser|utilisez|avaler|avalez|m[âa]cher|m[âa]chez|boire|buvez|"
-    r"appliquer|appliquez|administrer|administrez|consommer|consommez)\b"
+    r"appliquer|appliquez|administrer|administrez|consommer|consommez|"
+    r"m[ée]langer|m[ée]langez|dissoudre|dissolvez)\b"
     r"(?:[ \t\n]+(?:about|approximately|environ|orally|by mouth|par voie orale|a dose of|une dose de))?"
     r"[ \t\n]*\Z",
     _FLAGS,
@@ -382,7 +413,8 @@ _DIRECTION_BLOCK = _wrapped_block(_DIRECTIONS)
 _INGREDIENT_BLOCK = _wrapped_block(_MEDICINAL)
 
 
-def _validated_amounts(matches: Iterator[re.Match[str]]) -> Iterator[re.Match[str]]:
+def _validated_amounts(matches: Iterator[re.Match[str]]) -> Iterator[tuple[re.Match[str], bool]]:
+    """Yield positive amount matches and whether a range needs interpretation."""
     for amount in matches:
         quantity = re.sub(r"[ \t\n]*([/⁄])[ \t\n]*", r"\1", amount["quantity"])
         if not is_positive_quantity(quantity):
@@ -390,10 +422,15 @@ def _validated_amounts(matches: Iterator[re.Match[str]]) -> Iterator[re.Match[st
         upper = amount["upper"] if "upper" in amount.re.groupindex else None
         if upper is not None:
             upper = re.sub(r"[ \t\n]*([/⁄])[ \t\n]*", r"\1", upper)
-            low, high = quantity_value(quantity), quantity_value(upper)
-            if low is None or high is None or not 0 < low <= high:
+            if not is_positive_quantity(upper):
                 continue
-        yield amount
+            low, high = quantity_value(quantity), quantity_value(upper)
+            if low is None or high is None:
+                yield amount, True
+                continue
+            if low > high:
+                continue
+        yield amount, False
 
 
 def _ingredient_row_prefix(text: str, body_start: int, amount_start: int) -> str:
@@ -406,15 +443,21 @@ def _ingredient_row_prefix(text: str, body_start: int, amount_start: int) -> str
 
 
 def _ingredient_quantity_cue(text: str) -> tuple[str, tuple[Span, ...]]:
+    ambiguous = None
     for block in _INGREDIENT_BLOCK.finditer(text):
         body_start, body_end = block.span("body")
-        for amount in _validated_amounts(_INGREDIENT_AMOUNT.finditer(text, body_start, body_end)):
+        for amount, _ in _validated_amounts(_INGREDIENT_AMOUNT.finditer(text, body_start, body_end)):
             name = _ingredient_row_prefix(text, body_start, amount.start())
-            if _INGREDIENT_AGGREGATE.match(name) or _INGREDIENT_AMOUNT.match(name):
+            if _INGREDIENT_AGGREGATE.match(name) or _INGREDIENT_AMOUNT.match(name) or _INGREDIENT_NAVIGATION.search(name):
                 continue
-            if re.search(r"[^\W\d_]", name):
-                return "present", ((block.start(), amount.end()),)
-    return "missing", ()
+            if not re.search(r"[^\W\d_]", name):
+                continue
+            span = (block.start(), amount.end())
+            if not amount["basis"] and amount["ingredient_unit"].lower() not in {"%", "ppm", "ppb"}:
+                return "present", (span,)
+            if ambiguous is None:
+                ambiguous = span
+    return ("review", (ambiguous,)) if ambiguous else ("missing", ())
 
 
 def _direction_cue(text: str) -> tuple[str, tuple[Span, ...]]:
@@ -423,13 +466,18 @@ def _direction_cue(text: str) -> tuple[str, tuple[Span, ...]]:
         body_start, body_end = block.span("body")
         previous_end = body_start
         negated = False
-        for amount in _validated_amounts(_DOSE_AMOUNT.finditer(text, body_start, body_end)):
+        action_seen = False
+        for amount, unresolved_range in _validated_amounts(_DOSE_AMOUNT.finditer(text, body_start, body_end)):
             clauses = _CLAUSE_END.split(text[previous_end:amount.start()])
             owner = clauses[-1]
             negated = (negated and len(clauses) == 1) or bool(_DOSE_NEGATION.search(owner))
             direct_amount = previous_end == body_start and len(clauses) == 1 and _BARE_DOSE_PREFIX.fullmatch(owner)
-            span = (block.start(), amount.end())
-            if not negated and (direct_amount or _DOSE_ACTION.search(owner)):
+            action = _DOSE_ACTION.search(owner)
+            action_seen = (action_seen and len(clauses) == 1) or bool(action)
+            vehicle = _DOSE_VEHICLE.match(text, amount.end(), body_end)
+            followup_product = action_seen and _DOSE_PRODUCT.match(text, amount.end(), body_end)
+            span = (block.start(), vehicle.end() if vehicle else amount.end())
+            if not (negated or unresolved_range or vehicle) and (direct_amount or action or followup_product):
                 return "present", (span,)
             if ambiguous is None:
                 ambiguous = span
@@ -535,7 +583,8 @@ RULES = (
         matcher=_ingredient_quantity_cue,
         context=(
             "The search looks for a positive quantity attached to an ingredient on the same or previous line "
-            "and ends at the next recognized heading or blank line. Review specialized declarations directly."
+            "and ends at the next recognized heading or blank line. Concentration-only evidence needs review "
+            "to establish the amount per dosage unit."
         ),
     ),
     Rule(
@@ -548,8 +597,8 @@ RULES = (
         ),
         matcher=_direction_cue,
         context=(
-            "An affirmative dose or a direct numeric dose at the opening of the directions block can supply "
-            "a cue. Other quantities in the block need manual review. Compare the dose, frequency, "
+            "An affirmative or direct opening dose can supply a cue. Mixing-vehicle amounts, ambiguous ranges "
+            "and other quantities in the block need manual review. Compare the dose, frequency, "
             "target population and any duration with the licence."
         ),
     ),

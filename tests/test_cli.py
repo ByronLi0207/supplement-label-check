@@ -1,5 +1,7 @@
 from io import BytesIO
+from importlib.metadata import version
 from pathlib import Path
+import re
 import runpy
 import subprocess
 import sys
@@ -16,9 +18,9 @@ ROOT = Path(__file__).resolve().parents[1]
 BILINGUAL_EXAMPLE = ROOT / "examples" / "bilingual_label.py"
 
 
-def run_cli(market, label, output):
+def run_cli(market, label, output, *options):
     return subprocess.run(
-        [sys.executable, "-m", "supplement_label_check", market, str(label), "--output-dir", str(output)],
+        [sys.executable, "-m", "supplement_label_check", market, str(label), "--output-dir", str(output), *options],
         capture_output=True, text=True,
     )
 
@@ -121,6 +123,66 @@ def test_cli_rejects_an_oversize_transcript(tmp_path):
 
     assert run.returncode == 2
     assert "1 MiB" in run.stderr
+    assert not output.exists()
+
+
+@pytest.mark.parametrize("separator", ["\u0085", "\u2028", "\u2029"])
+@pytest.mark.parametrize(
+    "market,lines,rule_heading,evidence",
+    [
+        ("ca", ["Back panel:", "Medicinal ingredients:", "Vitamin C", "100 mg"],
+         "CA-06 | Medicinal ingredient quantity", "First cue match at lines 2-4"),
+        ("us", ["Front panel:", "Supplement Facts", "Serving Size 1 capsule", "Amount Per Serving"],
+         "US-SERVING-SIZE | Serving size", "First cue match at line 3"),
+    ],
+)
+def test_cli_recognizes_unicode_line_separators(tmp_path, separator, market, lines, rule_heading, evidence):
+    label = tmp_path / "label.txt"
+    label.write_text(separator.join(lines), encoding="utf-8")
+    output = tmp_path / "output"
+
+    run = run_cli(market, label, output)
+
+    assert run.returncode == 0, run.stderr
+    markdown = (output / "report.md").read_text(encoding="utf-8")
+    finding = markdown.split(f"### {rule_heading}\n", 1)[1].split("\n### ", 1)[0]
+    assert "**Cue found**" in finding
+    assert evidence in finding
+
+
+@pytest.mark.parametrize("review_id", [None, "draft_04-A"])
+def test_cli_reports_identify_package_ruleset_and_optional_review(tmp_path, review_id):
+    label = tmp_path / "label.txt"
+    label.write_text("Supplement Facts\n", encoding="utf-8")
+    output = tmp_path / "output"
+    options = ("--review-id", review_id) if review_id else ()
+
+    run = run_cli("us", label, output, *options)
+
+    assert run.returncode == 0, run.stderr
+    markdown = (output / "report.md").read_text(encoding="utf-8")
+    pdf_text = PdfReader(output / "report.pdf").pages[0].extract_text()
+    version_line = f"Supplement Label Check {version('supplement-label-check')}"
+    assert version_line in markdown and version_line in pdf_text
+    revision = re.search(r"Ruleset revision \d{4}-\d{2}-\d{2}\.\d+", markdown)
+    assert revision and revision[0] in pdf_text
+    if review_id:
+        assert f"Review ID: `{review_id}`" in markdown
+        assert f"Review ID: {review_id}" in pdf_text
+    else:
+        assert "Review ID:" not in markdown + pdf_text
+
+
+@pytest.mark.parametrize("review_id", ["draft 04", "Rev/04", "x" * 33, "", "_internal"])
+def test_cli_rejects_invalid_review_identifiers_without_writing(tmp_path, review_id):
+    label = tmp_path / "label.txt"
+    label.write_text("Supplement Facts\n", encoding="utf-8")
+    output = tmp_path / "output"
+
+    run = run_cli("us", label, output, "--review-id", review_id)
+
+    assert run.returncode == 2
+    assert "--review-id must be" in run.stderr
     assert not output.exists()
 
 

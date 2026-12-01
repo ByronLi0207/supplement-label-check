@@ -6,6 +6,8 @@ Self-checking aid only. This report provides no legal or regulatory advice. Have
 
 Comparison basis: selected amended federal label requirements. Review the transition, exemptions and product licence before interpreting text gaps.
 
+Supplement Label Check 0.1.0 | Ruleset revision 2026-12-01.1
+
 Cue found: 0 | Cue not found: 9 | Manual review: 13
 
 ## Check applicability first
@@ -131,7 +133,7 @@ Confirm the actual date, any full-month translations and the date printed on the
 
 Look for a medicinal-ingredient heading and a quantitative entry.
 
-The search looks for a positive quantity attached to an ingredient on the same or previous line and ends at the next recognized heading or blank line. Review specialized declarations directly.
+The search looks for a positive quantity attached to an ingredient on the same or previous line and ends at the next recognized heading or blank line. Concentration-only evidence needs review to establish the amount per dosage unit.
 
 - [Natural Health Products Regulations, sections 93.1(7), 93.4(c) and 93.6(1)(c)](https://laws-lois.justice.gc.ca/eng/regulations/SOR-2003-196/FullText.html#s-93.1) (accessed 2026-12-01)
 - [Health Canada labelling guidance, section 2.4, Table 6.b](https://www.canada.ca/en/health-canada/services/drugs-health-products/natural-non-prescription/legislation-guidelines/guidance-documents/labelling.html#a2.4) (accessed 2026-12-01)
@@ -144,7 +146,7 @@ The search looks for a positive quantity attached to an ingredient on the same o
 
 Look for a directions or dose block with a positive amount or ordered range and a dosage unit.
 
-An affirmative dose or a direct numeric dose at the opening of the directions block can supply a cue. Other quantities in the block need manual review. Compare the dose, frequency, target population and any duration with the licence.
+An affirmative or direct opening dose can supply a cue. Mixing-vehicle amounts, ambiguous ranges and other quantities in the block need manual review. Compare the dose, frequency, target population and any duration with the licence.
 
 - [Natural Health Products Regulations, sections 93.1(14), 93.4(f) and 93.6(1)(f)](https://laws-lois.justice.gc.ca/eng/regulations/SOR-2003-196/FullText.html#s-93.1) (accessed 2026-12-01)
 - [Health Canada labelling guidance, section 2.4, Table 6.e](https://www.canada.ca/en/health-canada/services/drugs-health-products/natural-non-prescription/legislation-guidelines/guidance-documents/labelling.html#a2.4) (accessed 2026-12-01)

@@ -14,6 +14,7 @@ SPACE_GROUPED_INTEGER = r"[0-9]{1,3}(?:[ \t]+[0-9]{3})+"
 _GROUPED_QUANTITY = re.compile(rf"{SPACE_GROUPED_INTEGER}(?:[.,][0-9]+)?")
 _COMPACT_MIXED = re.compile(r"(?<=[0-9])(?=[¼½¾⅐-⅞↉])")
 _QUANTITY_PART = re.compile(r"(?:[0-9]+(?:[.,][0-9]+)*|[.,][0-9]+)(?:/[0-9]+)?")
+_AMBIGUOUS_COMMA = re.compile(r"[1-9][0-9]{0,2},[0-9]{3}")
 
 
 def _quantity_parts(quantity: str) -> Optional[list[tuple[str, str]]]:
@@ -40,11 +41,14 @@ def is_positive_quantity(quantity: str) -> bool:
 
 
 def quantity_value(quantity: str) -> Optional[Fraction]:
-    """Read an exact magnitude for matched decimal or fractional range endpoints."""
+    """Read an exact magnitude when a decimal or fraction has one interpretation."""
     parts = _quantity_parts(quantity)
-    if parts is None:
+    if parts is None or any(_AMBIGUOUS_COMMA.fullmatch(numerator) for numerator, _ in parts):
         return None
+    total = Fraction(0)
     try:
-        return sum((Fraction(num.replace(",", ".")) / int(den) for num, den in parts), Fraction(0))
+        for numerator, denominator in parts:
+            total += Fraction(numerator.replace(",", ".")) / int(denominator)
     except ValueError:
         return None
+    return total

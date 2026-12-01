@@ -3,7 +3,9 @@
 import argparse
 from contextlib import ExitStack
 from pathlib import Path
+import re
 import sys
+from typing import Optional
 
 from . import canada, us
 from .reports import Report, markdown_report, pdf_report
@@ -25,10 +27,14 @@ MARKETS = {
     ),
 }
 MAX_LABEL_BYTES = 1024 * 1024
+_REVIEW_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,31}")
 
 
-def check_label(market: str, path: Path) -> Report:
+def check_label(market: str, path: Path, *, review_id: Optional[str] = None) -> Report:
     market_name, scope, rules = MARKETS[market]
+    if review_id is not None and not _REVIEW_ID.fullmatch(review_id):
+        raise ValueError("--review-id must be 1 to 32 ASCII letters, digits, hyphens or underscores, "
+                         "starting with a letter or digit")
     with path.open("rb") as file:
         data = file.read(MAX_LABEL_BYTES + 1)
     if len(data) > MAX_LABEL_BYTES:
@@ -41,7 +47,7 @@ def check_label(market: str, path: Path) -> Report:
         raise ValueError("label transcript must be plain text")
     if not text.strip():
         raise ValueError("label transcript is empty")
-    return Report(market_name, scope, evaluate(text, rules))
+    return Report(market_name, scope, evaluate(text, rules), review_id=review_id)
 
 
 def _write_reports(report: Report, output_dir: Path) -> None:
@@ -72,10 +78,11 @@ def main(argv=None) -> int:
     parser.add_argument("market", choices=MARKETS, help="ca for Canada or us for the United States")
     parser.add_argument("label", type=Path, help="UTF-8 plain text file (up to 1 MiB)")
     parser.add_argument("--output-dir", required=True, type=Path, help="directory for both new reports")
+    parser.add_argument("--review-id", help="optional non-sensitive identifier for both reports")
     args = parser.parse_args(argv)
 
     try:
-        report = check_label(args.market, args.label)
+        report = check_label(args.market, args.label, review_id=args.review_id)
         _write_reports(report, args.output_dir)
     except FileExistsError:
         print("Error: output already exists. Choose a different output directory.", file=sys.stderr)

@@ -6,6 +6,8 @@ Self-checking aid only. This report provides no legal or regulatory advice. Have
 
 Comparison basis: selected amended federal label requirements. Review the transition, exemptions and product licence before interpreting text gaps.
 
+Supplement Label Check 0.1.0 | Ruleset revision 2026-12-01.1
+
 Cue found: 3 | Cue not found: 6 | Manual review: 13
 
 ## Check applicability first
@@ -130,7 +132,7 @@ Confirm the actual date, any full-month translations and the date printed on the
 
 Look for a medicinal-ingredient heading and a quantitative entry.
 
-The search looks for a positive quantity attached to an ingredient on the same or previous line and ends at the next recognized heading or blank line. Review specialized declarations directly.
+The search looks for a positive quantity attached to an ingredient on the same or previous line and ends at the next recognized heading or blank line. Concentration-only evidence needs review to establish the amount per dosage unit.
 
 First cue match at lines 5-7
 
@@ -145,7 +147,7 @@ First cue match at lines 5-7
 
 Look for a directions or dose block with a positive amount or ordered range and a dosage unit.
 
-An affirmative dose or a direct numeric dose at the opening of the directions block can supply a cue. Other quantities in the block need manual review. Compare the dose, frequency, target population and any duration with the licence.
+An affirmative or direct opening dose can supply a cue. Mixing-vehicle amounts, ambiguous ranges and other quantities in the block need manual review. Compare the dose, frequency, target population and any duration with the licence.
 
 First cue match at lines 9-11
 
