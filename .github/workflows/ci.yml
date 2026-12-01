@@ -29,6 +29,11 @@ jobs:
         run: python -m pip install -e '.[dev]'
       - name: Test, reproduce examples and scan repository text
         run: sh scripts/check.sh
+      - name: Verify regenerated preview artwork
+        if: matrix.python-version == '3.9'
+        run: |
+          python -m pip install 'PyMuPDF==1.26.5'
+          python examples/render_preview.py --check
       - name: Smoke-test the installed wheel
         if: matrix.python-version == '3.9'
         shell: bash
