@@ -1,0 +1,88 @@
+"""Command line entry point for the two label checklists."""
+
+import argparse
+from contextlib import ExitStack
+from pathlib import Path
+import sys
+
+from . import canada, us
+from .reports import Report, markdown_report, pdf_report
+from .rules import evaluate
+
+
+MARKETS = {
+    "ca": (
+        "Canada | Natural health products",
+        "Comparison basis: selected amended federal label requirements. "
+        "Review the transition, exemptions and product licence before interpreting text gaps.",
+        canada.RULES,
+    ),
+    "us": (
+        "United States | Dietary supplements",
+        "Comparison basis: selected federal requirements for a typical retail package. "
+        "Review product-specific rules, any exemptions and the artwork before interpreting text gaps.",
+        us.RULES,
+    ),
+}
+MAX_LABEL_BYTES = 1024 * 1024
+
+
+def check_label(market: str, path: Path) -> Report:
+    market_name, scope, rules = MARKETS[market]
+    with path.open("rb") as file:
+        data = file.read(MAX_LABEL_BYTES + 1)
+    if len(data) > MAX_LABEL_BYTES:
+        raise ValueError("label transcript exceeds the 1 MiB limit")
+    try:
+        text = data.decode("utf-8-sig")
+    except UnicodeDecodeError as error:
+        raise ValueError("label transcript must be UTF-8 plain text") from error
+    if any(ord(character) < 32 and character not in "\t\r\n" for character in text):
+        raise ValueError("label transcript must be plain text")
+    if not text.strip():
+        raise ValueError("label transcript is empty")
+    return Report(market_name, scope, evaluate(text, rules))
+
+
+def _write_reports(report: Report, output_dir: Path) -> None:
+    outputs = (
+        (output_dir / "report.md", markdown_report(report).encode("utf-8")),
+        (output_dir / "report.pdf", pdf_report(report)),
+    )
+    output_dir.mkdir(parents=True, exist_ok=True)
+    created = []
+    try:
+        with ExitStack() as stack:
+            files = []
+            for path, _ in outputs:
+                files.append(stack.enter_context(path.open("xb")))
+                created.append(path)
+            for file, (_, contents) in zip(files, outputs):
+                file.write(contents)
+    except OSError:
+        for path in created:
+            path.unlink(missing_ok=True)
+        raise
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Check a UTF-8 supplement label transcript against selected official rules.",
+    )
+    parser.add_argument("market", choices=MARKETS, help="ca for Canada or us for the United States")
+    parser.add_argument("label", type=Path, help="UTF-8 plain text file (up to 1 MiB)")
+    parser.add_argument("--output-dir", required=True, type=Path, help="directory for both new reports")
+    args = parser.parse_args(argv)
+
+    try:
+        report = check_label(args.market, args.label)
+        _write_reports(report, args.output_dir)
+    except FileExistsError:
+        print("Error: output already exists. Choose a different output directory.", file=sys.stderr)
+        return 2
+    except (OSError, ValueError) as error:
+        print(f"Error: {error}", file=sys.stderr)
+        return 2
+    print(" | ".join(report.summary()))
+    print(f"Wrote report.md and report.pdf to {args.output_dir}")
+    return 0

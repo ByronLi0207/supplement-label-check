@@ -1,0 +1,118 @@
+from pathlib import Path
+import subprocess
+import sys
+
+import pytest
+from pypdf import PdfReader
+
+from supplement_label_check import canada, us
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def run_cli(market, label, output):
+    return subprocess.run(
+        [sys.executable, "-m", "supplement_label_check", market, str(label), "--output-dir", str(output)],
+        capture_output=True, text=True,
+    )
+
+
+@pytest.mark.parametrize(("market", "rules"), [("ca", canada.RULES), ("us", us.RULES)])
+def test_cli_writes_both_formats_with_an_official_source_for_each_rule(tmp_path, market, rules):
+    label = ROOT / "examples" / "inputs" / f"{market}-gaps.txt"
+    output = tmp_path / "my reports"
+
+    run = run_cli(market, label, output)
+
+    assert run.returncode == 0, run.stderr
+    markdown = (output / "report.md").read_text(encoding="utf-8")
+    pdf = PdfReader(output / "report.pdf")
+    pdf_text = "\n".join(page.extract_text() for page in pdf.pages)
+    urls = {
+        reference.get_object()["/A"]["/URI"]
+        for page in pdf.pages
+        for reference in page.get("/Annots", [])
+    }
+    assert "qualified" in markdown.lower() and "qualified" in pdf_text.lower()
+    assert "Cue not found" in markdown and "Cue not found" in pdf_text
+    for rule in rules:
+        assert rule.id in markdown and rule.id in pdf_text
+        for source in rule.sources:
+            assert source.url in markdown and source.url in urls
+            assert source.accessed in markdown and source.accessed in pdf_text
+
+
+def test_cli_accepts_utf8_bom_and_does_not_echo_label_text(tmp_path):
+    label = tmp_path / "input.txt"
+    label.write_text("Sensitive draft <b>name</b> & format\nSupplement Facts\n", encoding="utf-8-sig")
+    output = tmp_path / "output"
+
+    run = run_cli("us", label, output)
+
+    assert run.returncode == 0, run.stderr
+    markdown = (output / "report.md").read_text(encoding="utf-8")
+    assert "Sensitive draft" not in run.stdout + markdown
+    assert "Matched line: 2" in markdown
+
+
+@pytest.mark.parametrize(
+    ("content", "message"),
+    [(b"\xff", "UTF-8"), (b" \n\t", "empty"), (b"PDF\x00fake", "plain text")],
+)
+def test_cli_rejects_invalid_transcripts_without_creating_an_output(tmp_path, content, message):
+    label = tmp_path / "input.txt"
+    label.write_bytes(content)
+    output = tmp_path / "output"
+
+    run = run_cli("ca", label, output)
+
+    assert run.returncode == 2
+    assert message in run.stderr
+    assert not output.exists()
+
+
+def test_cli_preserves_existing_report_and_avoids_a_mixed_pair(tmp_path):
+    label = tmp_path / "draft.txt"
+    label.write_text("Supplement Facts\n", encoding="utf-8")
+    output = tmp_path / "output"
+    output.mkdir()
+    previous = output / "report.pdf"
+    previous.write_bytes(b"previous PDF")
+
+    run = run_cli("us", label, output)
+
+    assert run.returncode == 2
+    assert previous.read_bytes() == b"previous PDF"
+    assert not (output / "report.md").exists()
+
+
+def test_cli_checks_a_french_only_canadian_transcript(tmp_path):
+    label = tmp_path / "label.txt"
+    label.write_text(
+        "Produits de d\u00e9monstration\n"
+        "Quantit\u00e9 nette : 30 g\u00e9lules\n"
+        "Ingr\u00e9dients m\u00e9dicinaux : Vitamine C 100 mg\n",
+        encoding="utf-8",
+    )
+    output = tmp_path / "output"
+
+    run = run_cli("ca", label, output)
+
+    assert run.returncode == 0, run.stderr
+    markdown = (output / "report.md").read_text(encoding="utf-8")
+    assert "### CA-03 | Net amount\n\n**Cue found**" in markdown
+    assert "### CA-06 | Medicinal ingredient quantity\n\n**Cue found**" in markdown
+    assert "### CA-10 | Required English and French information\n\n**Manual review**" in markdown
+
+
+def test_cli_rejects_an_oversize_transcript(tmp_path):
+    label = tmp_path / "label.txt"
+    label.write_bytes(b"a" * (1024 * 1024 + 1))
+    output = tmp_path / "output"
+
+    run = run_cli("us", label, output)
+
+    assert run.returncode == 2
+    assert "1 MiB" in run.stderr
+    assert not output.exists()
