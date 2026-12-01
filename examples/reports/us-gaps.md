@@ -6,9 +6,17 @@ Self-checking aid only. This report provides no legal or regulatory advice. Have
 
 Comparison basis: selected federal requirements for a typical retail package. Review product-specific rules, any exemptions and the artwork before interpreting text gaps.
 
-Supplement Label Check 0.1.0 | Ruleset revision 2026-12-01.1
+Supplement Label Check 0.1.0 | Ruleset revision 2026-12-01.2
 
 Cue found: 2 | Cue not found: 4 | Manual review: 11
+
+Ambiguous cues: 0 | Routine checks: 11
+
+## Result guide
+
+- **Cue found**. Inspect the match in context.
+- **Cue not found**. Check wording, artwork and applicability.
+- **Manual review**. Resolve ambiguous cues or perform routine checks.
 
 ## Check applicability first
 
@@ -41,12 +49,6 @@ Cue found: 2 | Cue not found: 4 | Manual review: 11
 
 - [US-IRON-WARNING | Iron warning for applicable products](#rule-us-iron-warning)
 - [US-CLAIMS | Claims and associated disclosures](#rule-us-claims)
-
-## Result guide
-
-- **Cue found**. Inspect the first cue matches in context.
-- **Cue not found**. No configured cue fully matched. Check the artwork, wording and applicability.
-- **Manual review**. Resolve ambiguous cues and check the relevant artwork or records.
 
 ## Findings
 

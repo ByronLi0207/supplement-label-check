@@ -6,9 +6,17 @@ Self-checking aid only. This report provides no legal or regulatory advice. Have
 
 Comparison basis: selected amended federal label requirements. Review the transition, exemptions and product licence before interpreting text gaps.
 
-Supplement Label Check 0.1.0 | Ruleset revision 2026-12-01.1
+Supplement Label Check 0.1.0 | Ruleset revision 2026-12-01.2
 
 Cue found: 0 | Cue not found: 9 | Manual review: 13
+
+Ambiguous cues: 0 | Routine checks: 13
+
+## Result guide
+
+- **Cue found**. Inspect the match in context.
+- **Cue not found**. Check wording, artwork and applicability.
+- **Manual review**. Resolve ambiguous cues or perform routine checks.
 
 ## Check applicability first
 
@@ -48,12 +56,6 @@ Cue found: 0 | Cue not found: 9 | Manual review: 13
 - [CA-14 | All medicinal ingredients and source material](#rule-ca-14)
 - [CA-15 | Allergens, gluten and sulphites](#rule-ca-15)
 - [CA-16 | Aspartame and mercury declarations](#rule-ca-16)
-
-## Result guide
-
-- **Cue found**. Inspect the first cue matches in context.
-- **Cue not found**. No configured cue fully matched. Check the artwork, wording and applicability.
-- **Manual review**. Resolve ambiguous cues and check the relevant artwork or records.
 
 ## Findings
 

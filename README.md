@@ -93,7 +93,7 @@ All four label transcripts are fictional and in English. The two cue-complete fi
 | Cue not found | No configured pattern met the cue's conditions. Check the artwork, alternate wording and applicability before editing the label. |
 | Manual review | Context was ambiguous or the rule needs evidence from artwork, product records or market context. |
 
-Start with the applicability links, then use the follow-up index for missing or ambiguous cues and the manual index for artwork and records checks. Both indexes link to individual findings.
+The report breaks the manual-review total into ambiguous transcript cues and routine checks. Start with the applicability links, then use the follow-up index for missing or ambiguous cues and the manual index for artwork and records checks. Both indexes link to individual findings.
 
 These transcript lines are the source of the US example above. Line numbers are shown for reference.
 

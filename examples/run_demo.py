@@ -1,8 +1,11 @@
 """Regenerate or verify fictional label report pairs from the installed package."""
 
 import argparse
+import re
 from hashlib import sha256
 from io import BytesIO
+from itertools import groupby
+from math import isclose
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from xml.etree import ElementTree
@@ -20,6 +23,8 @@ CASES = (
     ("us", "us-gaps"),
 )
 BILINGUAL_CASE = ("ca", "ca-bilingual")
+FINDING_HEADING = re.compile(r"^([A-Z]{2}-[A-Z0-9-]+) \| ")
+INDEX_LINK = re.compile(r"\]\(#rule-([a-z0-9-]+)\)")
 
 
 def _report_for_case(market, name):
@@ -31,26 +36,68 @@ def _report_for_case(market, name):
         return check_label(market, path)
 
 
-def _pdf_signature(contents: bytes):
-    from pypdf import PdfReader
+def _destination_finding(position, headings):
+    if len(position) != 4 or position[0] != "/XYZ":
+        raise ValueError("A PDF index link has an unsupported destination.")
+    _, x, y, _ = position
+    if not isinstance(x, (int, float)) or not isinstance(y, (int, float)):
+        raise ValueError("A PDF index link is missing destination coordinates.")
+    matches = [
+        rule for rule, left, baseline, size in headings
+        if isclose(left, x, abs_tol=0.1) and size <= y - baseline <= 2 * size
+    ]
+    if len(matches) != 1:
+        raise ValueError("A PDF index link does not land above a finding heading.")
+    return matches[0]
+
+
+def _pdf_signature(contents: bytes, expected_index):
+    from pypdf import PdfReader, mult
 
     reader = PdfReader(BytesIO(contents))
     page_numbers = {page.indirect_reference.idnum: index for index, page in enumerate(reader.pages)}
+    page_text = []
+    headings_by_page = []
+    for page in reader.pages:
+        headings = []
 
-    def link_target(reference):
-        annotation = reference.get_object()
-        if "/Dest" in annotation:
-            page, *position = annotation["/Dest"]
-            return ("page", page_numbers[page.idnum], *position)
-        return ("url", annotation["/A"]["/URI"])
+        def heading_visitor(text, cm, tm, font, size):
+            match = FINDING_HEADING.match(text.lstrip())
+            if match and font and font.get("/BaseFont") == "/Helvetica-Bold":
+                x, y = mult(tm, cm)[4:]
+                headings.append((match[1].lower(), x, y, size))
 
-    return [
-        (
-            page.extract_text(),
-            [link_target(ref) for ref in page.get("/Annots", [])],
-        )
-        for page in reader.pages
-    ]
+        page_text.append(page.extract_text(visitor_text=heading_visitor))
+        headings_by_page.append(headings)
+
+    signature = []
+    index_rules = []
+    for page, text in zip(reader.pages, page_text):
+        links = []
+        index_rects = []
+        box = page.cropbox
+        for reference in page.get("/Annots", []):
+            annotation = reference.get_object()
+            rect = tuple(float(value) for value in annotation["/Rect"])
+            left, bottom, right, top = rect
+            if not (box.left <= left < right <= box.right and box.bottom <= bottom < top <= box.top):
+                raise ValueError("A PDF link rectangle is empty or extends off the page.")
+            if "/Dest" in annotation:
+                target_page, *position = annotation["/Dest"]
+                number = page_numbers[target_page.idnum]
+                rule = _destination_finding(position, headings_by_page[number])
+                index_rects.append((-top, left, rule))
+                target = ("page", number, *position)
+            else:
+                target = ("url", annotation["/A"]["/URI"])
+            links.append((rect, target))
+        index_rules.extend(rule for _, _, rule in sorted(index_rects))
+        signature.append((text, links))
+
+    # A wrapped label can yield several adjacent clickable rectangles for one link.
+    if [rule for rule, _ in groupby(index_rules)] != expected_index:
+        raise ValueError("PDF index links do not land on their named findings.")
+    return signature
 
 
 def _preview_matches(reports: Path) -> bool:
@@ -97,8 +144,14 @@ def main():
                 parser.exit(1, f"Missing committed reports for {name}.\n")
             if markdown_path.read_bytes() != markdown:
                 parser.exit(1, f"Regenerate {markdown_path.name}. Its Markdown changed.\n")
-            if _pdf_signature(pdf_path.read_bytes()) != _pdf_signature(pdf):
-                parser.exit(1, f"Regenerate {pdf_path.name}. Its PDF text or links changed.\n")
+            expected_index = INDEX_LINK.findall(markdown.decode("utf-8"))
+            try:
+                committed = _pdf_signature(pdf_path.read_bytes(), expected_index)
+                fresh = _pdf_signature(pdf, expected_index)
+            except ValueError as error:
+                parser.exit(1, f"Regenerate {pdf_path.name}. {error}\n")
+            if committed != fresh:
+                parser.exit(1, f"Regenerate {pdf_path.name}. Its PDF text, links or link rectangles changed.\n")
         else:
             mode = "wb" if args.overwrite else "xb"
             for path, contents in ((markdown_path, markdown), (pdf_path, pdf)):
@@ -109,6 +162,7 @@ def main():
     if args.check:
         print("All 4 example report pairs match.")
         print("Bilingual Canadian report pair matches.")
+        print("PDF link rectangles and named finding destinations match.")
         if not _preview_matches(destination):
             parser.exit(1, "Refresh the US gap preview with python examples/render_preview.py.\n")
         print("US gap preview matches the committed PDF source.")

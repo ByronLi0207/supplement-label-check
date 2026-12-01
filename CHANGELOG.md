@@ -2,7 +2,12 @@
 
 ## Unreleased
 
-- Refer negated US contact instructions, explicitly third-party reporting contacts and conflicting serving-size equivalents for manual review.
+- Compare supported US mass and volume serving-size equivalents. Refer same-unit mismatches and cross-unit differences above the 5% rounding allowance for manual review. Distinguish standalone ingredient lists from facts-table columns and normalize separators when comparing reporting addresses.
+- Check wrapped net-quantity equivalents in both markets before accepting the declaration.
+- Distinguish Canadian mixing-vehicle quantities from product doses, expand concentration-only cues, and recognize bilingual lot headings and literal placeholders.
+- Show ambiguous transcript cues and routine manual checks separately in the report summary. Put the result guide on the first PDF page and verify clickable PDF link areas and index destinations during demo checks.
+
+- Refer negated US contact instructions, explicitly third-party reporting contacts and conflicting dosage-form counts for manual review.
 - Distinguish Canadian product quantities from mixing-vehicle amounts and ingredient navigation text. Refer concentration-only evidence and ambiguous comma-separated dose ranges for review.
 - Normalize Unicode next-line, line and paragraph separators before matching and counting evidence lines.
 - Print the package version, ruleset revision and optional review ID in both report formats.
