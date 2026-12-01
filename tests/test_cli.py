@@ -195,7 +195,7 @@ def test_report_links_first_page_gap_index_to_details(tmp_path, market, gap):
 
     assert run.returncode == 0, run.stderr
     markdown = (output / "report.md").read_text(encoding="utf-8")
-    index = markdown.split("## Follow-up at a glance", 1)[1].split("## Result guide", 1)[0]
+    index = markdown.split("## Follow-up at a glance", 1)[1].split("\n## ", 1)[0]
     assert f"](#rule-{gap.lower()})" in index
     assert "Cue not found." in index
     assert f'<a name="rule-{gap.lower()}"></a>' in markdown
@@ -203,7 +203,8 @@ def test_report_links_first_page_gap_index_to_details(tmp_path, market, gap):
     pdf = PdfReader(output / "report.pdf")
     first_page = pdf.pages[0]
     page_text = first_page.extract_text()
-    assert gap in page_text.split("Result guide", 1)[0]
+    assert "Result guide" in page_text
+    assert gap in page_text
     assert any("/Dest" in ref.get_object() for ref in first_page["/Annots"])
 
 
@@ -310,3 +311,20 @@ def test_report_labels_non_positive_evidence_in_both_formats(status, label):
     expected = f"{label} at lines 2-4"
     assert expected in markdown and expected in pdf_text
     assert "First cue match" not in markdown and "First cue match" not in pdf_text
+
+
+def test_report_summary_distinguishes_ambiguous_cues_and_routine_checks():
+    source = Source("Example section", "https://example.org", "2026-12-01")
+    ambiguous = Rule("US-AMBIGUOUS", "Ambiguous cue", "Review the two values.", (source,))
+    routine = Rule("US-ROUTINE", "Routine check", "Check artwork placement.", (source,))
+    report = Report("United States", "Example scope", (
+        Finding(ambiguous, "review", ((2, 4),)),
+        Finding(routine, "review", ()),
+    ))
+
+    markdown = markdown_report(report)
+    page_one = PdfReader(BytesIO(pdf_report(report))).pages[0].extract_text()
+
+    for heading in ("Manual review: 2", "Ambiguous cues: 1 | Routine checks: 1"):
+        assert heading in markdown and heading in page_one
+    assert report.summary()[-1] == "Manual review: 2"

@@ -8,7 +8,7 @@ import unicodedata
 
 Span = tuple[int, int]
 ContextMatcher = Callable[[str], tuple[str, tuple[Span, ...]]]
-RULESET_REVISION = "2026-12-01.1"
+RULESET_REVISION = "2026-12-01.2"
 _TRANSCRIPT_CHARACTERS = str.maketrans({
     "\r": "\n", "\u0085": "\n", "\u2028": "\n", "\u2029": "\n",
     "\u00a0": " ", "\u202f": " ",

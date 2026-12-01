@@ -28,9 +28,9 @@ except PackageNotFoundError:
 _VERSION_LINE = f"Supplement Label Check {_PACKAGE_VERSION} | Ruleset revision {RULESET_REVISION}"
 
 STATUS = {
-    "present": ("Cue found", "Inspect the first cue matches in context."),
-    "missing": ("Cue not found", "No configured cue fully matched. Check the artwork, wording and applicability."),
-    "review": ("Manual review", "Resolve ambiguous cues and check the relevant artwork or records."),
+    "present": ("Cue found", "Inspect the match in context."),
+    "missing": ("Cue not found", "Check wording, artwork and applicability."),
+    "review": ("Manual review", "Resolve ambiguous cues or perform routine checks."),
 }
 
 
@@ -46,6 +46,11 @@ class Report:
             f"{label}: {sum(finding.status == key for finding in self.findings)}"
             for key, (label, _) in STATUS.items()
         )
+
+    def review_breakdown(self) -> str:
+        reviewed = [finding for finding in self.findings if finding.status == "review"]
+        ambiguous = sum(bool(finding.line_ranges) for finding in reviewed)
+        return f"Ambiguous cues: {ambiguous} | Routine checks: {len(reviewed) - ambiguous}"
 
 
 def _heading(finding: Finding) -> str:
@@ -106,7 +111,10 @@ def markdown_report(report: Report) -> str:
     ]
     if report.review_id is not None:
         lines.extend((f"Review ID: `{report.review_id}`", ""))
-    lines.extend((" | ".join(report.summary()), ""))
+    lines.extend((
+        " | ".join(report.summary()), "", report.review_breakdown(), "", "## Result guide", "",
+        *(f"- **{label}**. {guide}" for label, guide in STATUS.values()), "",
+    ))
     applicability = _manual_checks(report, priority=True)
     if applicability:
         lines.extend((f"## {APPLICABILITY_HEADING}", ""))
@@ -127,11 +135,7 @@ def markdown_report(report: Report) -> str:
         lines.extend((f"## {MANUAL_HEADING}", ""))
         for title, checks in manual.items():
             lines.extend((f"### {title}", "", *(f"- {_markdown_link(check)}" for check in checks), ""))
-    lines.extend((
-        "## Result guide", "",
-        *(f"- **{label}**. {guide}" for label, guide in STATUS.values()),
-        "", "## Findings", "",
-    ))
+    lines.extend(("## Findings", ""))
     for finding in report.findings:
         rule = finding.rule
         lines.extend((f'<a name="{_anchor(finding)}"></a>', ""))
@@ -186,6 +190,7 @@ def pdf_report(report: Report) -> bytes:
                              leading=15, textColor=navy, spaceBefore=8, spaceAfter=2)
     source_style = ParagraphStyle("source", parent=body, fontSize=8.5, leading=12, spaceAfter=1)
     index_style = ParagraphStyle("index", parent=body, fontSize=9, leading=12)
+    follow_up_style = ParagraphStyle("follow_up", parent=body, leading=12, spaceAfter=3)
     link_color = "#145889"
 
     story = [
@@ -197,7 +202,12 @@ def pdf_report(report: Report) -> bytes:
     ]
     if report.review_id is not None:
         story.append(Paragraph(f"Review ID: {escape(report.review_id)}", source_style))
-    story.append(Paragraph("<b>" + escape(" | ".join(report.summary())) + "</b>", body))
+    guide = " &middot; ".join(f"<b>{escape(label)}</b>. {escape(detail)}" for label, detail in STATUS.values())
+    story.extend((
+        Paragraph("<b>" + escape(" | ".join(report.summary())) + "</b>", source_style),
+        Paragraph(escape(report.review_breakdown()), source_style),
+        Paragraph(f"<b>Result guide.</b> {guide}", index_style),
+    ))
     applicability = _manual_checks(report, priority=True)
     if applicability:
         story.extend((
@@ -210,7 +220,7 @@ def pdf_report(report: Report) -> bytes:
         for finding in follow_up:
             link = _pdf_link(finding, link_color)
             status = escape(STATUS[finding.status][0])
-            story.append(Paragraph(f"{link}<br/><b>{status}.</b> {escape(finding.rule.detail)}", body))
+            story.append(Paragraph(f"{link}<br/><b>{status}.</b> {escape(finding.rule.detail)}", follow_up_style))
     manual = _manual_groups(report)
     if manual:
         story.append(Paragraph(MANUAL_HEADING, heading))
@@ -222,11 +232,6 @@ def pdf_report(report: Report) -> bytes:
                     Paragraph(links, index_style),
                 ])
             )
-    story.append(KeepTogether([
-        Paragraph("Result guide", heading),
-        *(Paragraph(f"<b>{escape(label)}</b>. {escape(guide)}", body)
-          for label, guide in STATUS.values()),
-    ]))
     for finding in report.findings:
         rule = finding.rule
         items = [

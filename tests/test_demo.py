@@ -5,6 +5,8 @@ import sys
 from xml.etree import ElementTree
 
 import pytest
+from pypdf import PdfWriter
+from pypdf.generic import FloatObject, NameObject
 
 
 DEMO = Path(__file__).resolve().parents[1] / "examples" / "run_demo.py"
@@ -67,6 +69,36 @@ def test_demo_check_detects_a_changed_bilingual_report(tmp_path, suffix):
 
     assert run.returncode == 1
     assert f"Regenerate {name}" in run.stderr
+
+
+@pytest.mark.parametrize(("change", "error"), [
+    ("rectangle", "Its PDF text, links or link rectangles changed."),
+    ("destination", "PDF index links do not land on their named findings."),
+])
+def test_demo_check_detects_changed_pdf_navigation(tmp_path, change, error):
+    copy = tmp_path / "examples"
+    shutil.copytree(DEMO.parent, copy)
+    reports = copy / "reports"
+    generated = run_demo(reports, "--include-bilingual", "--overwrite")
+    assert generated.returncode == 0, generated.stderr
+
+    source = reports / "ca-complete.pdf"
+    writer = PdfWriter(clone_from=source)
+    details = [ref.get_object() for ref in writer.pages[0]["/Annots"] if "/Dest" in ref.get_object()]
+    first, second = details[:2]
+    if change == "rectangle":
+        first["/Rect"][2] = FloatObject(first["/Rect"][2] - 1)
+    else:
+        first[NameObject("/Dest")] = second["/Dest"]
+    with source.open("wb") as output:
+        writer.write(output)
+
+    run = subprocess.run(
+        [sys.executable, str(copy / DEMO.name), "--check"], capture_output=True, text=True,
+    )
+
+    assert run.returncode == 1
+    assert f"Regenerate ca-complete.pdf. {error}" in run.stderr
 
 
 def test_demo_check_detects_preview_stale_for_a_pdf_byte_change(tmp_path):
