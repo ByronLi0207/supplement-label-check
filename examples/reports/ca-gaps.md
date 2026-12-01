@@ -20,7 +20,7 @@ Cue found: 0 | Cue not found: 9 | Manual review: 13
 - [CA-04 | Lot number](#rule-ca-04) **Cue not found.** Look for a lot designation and its associated code.
 - [CA-05 | Expiry date](#rule-ca-05) **Cue not found.** Look for expiry wording and a four-digit year with a recognizable month.
 - [CA-06 | Medicinal ingredient quantity](#rule-ca-06) **Cue not found.** Look for a medicinal-ingredient heading and a quantitative entry.
-- [CA-07 | Directions and dose amount](#rule-ca-07) **Cue not found.** Look for a directions or dose block with a positive amount and a dosage unit.
+- [CA-07 | Directions and dose amount](#rule-ca-07) **Cue not found.** Look for a directions or dose block with a positive amount or ordered range and a dosage unit.
 - [CA-08 | Non-medicinal ingredient list](#rule-ca-08) **Cue not found.** Look for a non-medicinal ingredient heading and some text under it.
 - [CA-09 | Contact details cue](#rule-ca-09) **Cue not found.** Look for a phone, email or website next to a Questions or contact heading.
 - [CA-22 | Recommended use text cue](#rule-ca-22) **Cue not found.** Look for labelled use or purpose text, or a common English or French benefit phrase.
@@ -142,7 +142,7 @@ The search looks for a positive quantity attached to an ingredient on the same o
 
 **Cue not found**
 
-Look for a directions or dose block with a positive amount and a dosage unit.
+Look for a directions or dose block with a positive amount or ordered range and a dosage unit.
 
 An affirmative dose or a direct numeric dose at the opening of the directions block can supply a cue. Other quantities in the block need manual review. Compare the dose, frequency, target population and any duration with the licence.
 

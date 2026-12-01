@@ -22,7 +22,7 @@ In Windows PowerShell, activate with `.\.venv\Scripts\Activate.ps1`. Installatio
 
 ## Quick start
 
-Transcribe the packaging into a UTF-8 text file of up to 1 MiB (1,048,576 bytes). Start with the front panel and put panel markers such as `Front panel`, `Back panel`, `Left panel`, `Right panel`, `Side panel` and `Information panel` on their own lines. Keep each section heading next to its text and keep wrapped ingredient or dose lines together. Include all applicable panels and keep the artwork and licence documents for the human review.
+Transcribe the packaging into a UTF-8 text file of up to 1 MiB (1,048,576 bytes). Start with the front panel and put panel markers such as `Front panel`, `Back panel`, `Left panel`, `Right panel`, `Side panel`, `Top panel`, `Bottom panel` and `Information panel` on their own lines. Keep each section heading next to its text and keep wrapped ingredient or dose lines together. Include all applicable panels and keep the artwork and licence documents for the human review.
 
 <details>
 <summary>Example of a marked-up Canadian transcript</summary>
@@ -62,6 +62,15 @@ python examples/run_demo.py
 ```
 
 To rerun the demonstration, choose a fresh directory with `--output-dir` or pass `--overwrite` to replace the previous demo reports.
+
+### Bilingual Canadian walkthrough
+
+Generate a fictional transcript with English-first and French-first headings, both heading separators and wrapped declarations. Open the generated transcript alongside the reports to follow the ingredient evidence at lines 5–7 and the directions evidence at lines 9–11. [Expected Markdown report](examples/reports/ca-bilingual.md)
+
+```sh
+python examples/bilingual_label.py demo/ca-bilingual/label.txt
+supplement-label-check ca demo/ca-bilingual/label.txt --output-dir demo/ca-bilingual
+```
 
 ## Example results
 
@@ -119,7 +128,7 @@ python examples/run_demo.py --check
 python scripts/check_cjk.py
 ```
 
-To run the bilingual panel example with wrapped evidence, use `python -m pytest -q tests/test_cli.py -k wrapped_bilingual`.
+To verify the bilingual walkthrough and heading whitespace variants, use `python -m pytest -q tests/test_cli.py -k bilingual`.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the rule and fixture update workflow.
 

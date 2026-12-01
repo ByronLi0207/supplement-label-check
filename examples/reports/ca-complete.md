@@ -140,7 +140,7 @@ First cue match at lines 10-11
 
 **Cue found**
 
-Look for a directions or dose block with a positive amount and a dosage unit.
+Look for a directions or dose block with a positive amount or ordered range and a dosage unit.
 
 An affirmative dose or a direct numeric dose at the opening of the directions block can supply a cue. Other quantities in the block need manual review. Compare the dose, frequency, target population and any duration with the licence.
 
