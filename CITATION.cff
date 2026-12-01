@@ -3,6 +3,6 @@ message: "If you use this software, please cite it using the metadata below."
 type: software
 title: Supplement Label Check
 authors:
-  - family-names: "{{AUTHOR}}"
+  - family-names: "ByronLi0207"
 version: 0.1.0
 license: MIT

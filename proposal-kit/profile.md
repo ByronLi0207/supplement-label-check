@@ -29,7 +29,7 @@ needed to complete it.
 
 ## Fields to personalize
 
-- Name and availability — {{AUTHOR}}, {{AVAILABILITY}}
+- Name and availability — ByronLi0207, {{AVAILABILITY}}
 - Education — {{DEGREE_OR_PROGRAM}}, {{INSTITUTION}}, {{DATES_OR_STATUS}}
 - Relevant experience — {{ROLE}}, {{ORGANIZATION}}, {{DATES}}, {{VERIFIABLE_CONTRIBUTION}}
 - Portfolio — {{PUBLISHED_LABEL_CHECK_SAMPLE}}, {{PUBLISHED_DATA_REPORT_SAMPLE}}, {{PUBLISHED_STATISTICAL_WORK_SAMPLE}}

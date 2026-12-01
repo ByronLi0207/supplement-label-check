@@ -23,7 +23,7 @@ Relevant portfolio sample — {{LABEL_CHECK_SAMPLE}}
 Can you share the label text or a redacted draft, the target market, and the
 date your reviewer needs the report? I can then confirm scope and timing.
 
-{{AUTHOR}}
+ByronLi0207
 
 ## Data report
 
@@ -44,7 +44,7 @@ What decision should the report inform, and can you share a data dictionary or
 small redacted extract? That will help me estimate the time needed for cleaning
 and reporting.
 
-{{AUTHOR}}
+ByronLi0207
 
 ## Statistical consulting
 
@@ -64,4 +64,4 @@ Relevant portfolio sample — {{STATISTICAL_WORK_SAMPLE}}
 Could you share the decision you need to make, the sampling or study design,
 and a redacted example of the data structure?
 
-{{AUTHOR}}
+ByronLi0207
