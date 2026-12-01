@@ -22,7 +22,7 @@ MANUAL_HEADING = "Manual check index"
 
 STATUS = {
     "present": ("Cue found", "Inspect the first cue matches in context."),
-    "missing": ("Cue not found", "Check the original label, alternate wording and applicability."),
+    "missing": ("Cue not found", "No configured cue fully matched. Check the artwork, wording and applicability."),
     "review": ("Manual review", "Resolve ambiguous cues and check the relevant artwork or records."),
 }
 

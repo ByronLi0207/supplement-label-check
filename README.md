@@ -2,11 +2,11 @@
 
 Supplement Label Check turns a plain-text Canadian natural health product or US dietary supplement label into a source-linked gap report in Markdown and PDF.
 
-Use it to organize a draft label review before handing the label and product records to a qualified reviewer. Each finding shows what to check, the official source and date consulted, and line ranges for the first matching text cues. The checker runs locally after installation. It sends no label text across the network and does not copy label text into the reports.
+Use it to organize a draft label review before handing the label and product records to a qualified reviewer. Each finding shows what to check and the official source and date consulted. The report includes line ranges for the first qualifying evidence when available. The checker runs locally after installation. It sends no label text across the network and does not copy label text into the reports.
 
 The fictional US report finds the **Amount Per Serving** heading at **line 4**. It flags the **Serving Size** cue as missing so a reviewer can compare the directions with the original label. [Markdown report](examples/reports/us-gaps.md) · [Full PDF](examples/reports/us-gaps.pdf)
 
-![Excerpt from page 1 of the fictional US gap report with applicability, follow-up and grouped manual checks](examples/reports/us-gaps-preview.svg)
+![Fictional US report excerpt with the missing serving size, matched amount heading at line 4, and its official sources](examples/reports/us-gaps-preview.svg)
 
 ## Installation
 
@@ -18,7 +18,7 @@ source .venv/bin/activate
 python -m pip install .
 ```
 
-In Windows PowerShell, activate with `.venv\Scripts\Activate.ps1`. Installation normally downloads dependencies from PyPI. Scanning and report generation run offline.
+In Windows PowerShell, activate with `.\.venv\Scripts\Activate.ps1`. Installation normally downloads dependencies from PyPI. Scanning and report generation run offline.
 
 ## Quick start
 
@@ -79,7 +79,7 @@ All four label transcripts are fictional and in English. The two cue-complete fi
 | Result | Interpretation |
 | --- | --- |
 | Cue found | A configured text cue matched. Inspect its first match in context. |
-| Cue not found | The full text cue was missing from the transcript. Check the artwork, alternate wording and applicability before editing the label. |
+| Cue not found | No configured pattern met the cue's conditions. Check the artwork, alternate wording and applicability before editing the label. |
 | Manual review | Context was ambiguous or the rule needs evidence from artwork, product records or market context. |
 
 Start with the applicability links, then use the follow-up index for missing or ambiguous cues and the manual index for artwork and records checks. Both indexes link to individual findings.
@@ -109,6 +109,14 @@ With the virtual environment active, upgrade pip before installing the developme
 python -m pip install --upgrade pip
 python -m pip install -e '.[dev]'
 sh scripts/check.sh
+```
+
+The check script uses a POSIX shell. In PowerShell, run its Python commands in order.
+
+```powershell
+python -m pytest -q
+python examples/run_demo.py --check
+python scripts/check_cjk.py
 ```
 
 To run the bilingual panel example with wrapped evidence, use `python -m pytest -q tests/test_cli.py -k wrapped_bilingual`.

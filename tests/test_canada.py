@@ -118,6 +118,48 @@ def test_medicinal_ingredient_quantity_can_be_wrapped(ingredient_block):
 
 
 @pytest.mark.parametrize(
+    "quantity",
+    ["0", "0.00", "0,00", "-10", "\u221210", "\u201110", "+10", "\u2212 10", "1/0", "1 / 0",
+     "1 1/0", "0/2", "1 / 1 / 2", "1.5 / 0.5"],
+)
+def test_ingredient_and_dose_reject_invalid_full_quantity_tokens(quantity):
+    ingredient = statuses(f"Medicinal ingredients:\nVitamin C {quantity} mg")
+    dose = statuses(f"Directions: Take {quantity} capsules daily.")
+    assert ingredient["CA-06"] == dose["CA-07"] == "missing"
+
+
+@pytest.mark.parametrize(
+    "text,rule_id,lines",
+    [
+        ("Medicinal ingredients\nVitamin C\n1/2\nmg per tablet", "CA-06", ((1, 4),)),
+        ("Ingr\u00e9dients m\u00e9dicinaux / Medicinal ingredients\nVitamine C 0,5 mg", "CA-06", ((1, 2),)),
+        ("Medicinal ingredients: Vitamin C 1 / 2 mg per tablet", "CA-06", ((1, 1),)),
+        ("Directions: Use \u00bd teaspoon daily.", "CA-07", ((1, 1),)),
+        ("Mode d'emploi / Directions\nAdultes : prendre\n1 1/2\ncuill\u00e8res par jour.", "CA-07", ((1, 4),)),
+        ("Directions: Take 1/\n2 tablets daily.", "CA-07", ((1, 2),)),
+        ("Directions: Take 0.5 mL daily.", "CA-07", ((1, 1),)),
+    ],
+)
+def test_positive_amounts_preserve_the_complete_evidence_range(text, rule_id, lines):
+    finding = next(finding for finding in evaluate(text, RULES) if finding.rule.id == rule_id)
+    assert (finding.status, finding.line_ranges) == ("present", lines)
+
+
+@pytest.mark.parametrize(
+    "heading", ["Other ingredients:", "Autres ingr\u00e9dients", "Autres ingr\u00e9dients / Other ingredients:"]
+)
+def test_other_ingredients_heading_ends_medicinal_context(heading):
+    text = f"Medicinal ingredients\nVitamin C\n{heading}\nCellulose 100 mg"
+    assert statuses(text)["CA-06"] == "missing"
+
+
+def test_named_medicinal_block_retains_qualified_quantity_before_other_ingredients():
+    text = "Medicinal ingredients\nVitamin C 10 mg\nOther ingredients:\nCellulose 100 mg"
+    finding = next(finding for finding in evaluate(text, RULES) if finding.rule.id == "CA-06")
+    assert (finding.status, finding.line_ranges) == ("present", ((1, 2),))
+
+
+@pytest.mark.parametrize(
     "following_text",
     [
         "\n\n100 mg",

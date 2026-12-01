@@ -74,6 +74,9 @@ def test_directions_and_empty_headings_do_not_supply_quantities():
         ("Supplement Facts\nServing Size:\n1 rounded scoop (5 g)", "US-SERVING-SIZE"),
         ("Supplement Facts\nServing Size 0.5 mL", "US-SERVING-SIZE"),
         ("Supplement Facts\nServing Size ½ teaspoonful", "US-SERVING-SIZE"),
+        ("Supplement Facts\nServing Size 1 packet (5 g) per serving", "US-SERVING-SIZE"),
+        ("[Front panel]\nVitamin C Supplement", "US-IDENTITY"),
+        ("[Front panel]\n120 mL (4 fl oz)", "US-NET-QUANTITY"),
         ("Supplement Facts | Amount per 2 Capsules", "US-AMOUNT-HEADING"),
         ("Supplement Facts:\nAmount Per Serving     % DV", "US-AMOUNT-HEADING"),
         ("Supplement Facts:\nDietary Ingredient | Amount per 2 capsules | % Daily Value", "US-AMOUNT-HEADING"),
@@ -135,6 +138,7 @@ def test_bare_dosage_in_the_body_is_not_package_quantity(heading):
         ("Adverse events: (202) 555-0147.", "review"),
         ("To report adverse events, call your doctor at (202) 555-0147.", "review"),
         ("To report adverse events, phone clinician at (202) 555-0147.", "review"),
+        ("Report adverse events to your health-care provider at (202) 555-0147.", "review"),
         ("Report adverse events to FDA MedWatch at (202) 555-0147.", "review"),
         ("Report adverse events to the health department at (202) 555-0147.", "review"),
         ("Do not use this phone to report adverse events: (202) 555-0147.", "review"),
@@ -163,6 +167,42 @@ def test_bare_dosage_in_the_body_is_not_package_quantity(heading):
             "Do not report adverse events to this number.",
             "review",
         ),
+        (
+            "To report adverse events, call +1 (202) 555-0147. "
+            "For wholesale orders only, call 202-555-0147.",
+            "review",
+        ),
+        (
+            "Wholesale orders only:\nTelephone: 202-555-0147\n"
+            "To report adverse events, call (202) 555-0147.",
+            "review",
+        ),
+        (
+            "To report adverse events, call (202) 555-0147.\n"
+            "This number is for wholesale orders only.",
+            "review",
+        ),
+        (
+            "To report adverse events, call (202) 555-0147; "
+            "the same telephone number is restricted to wholesale orders.",
+            "review",
+        ),
+        (
+            "To report adverse events, call (202) 555-0147. "
+            "For wholesale orders only, call (202) 555-0148. "
+            "This number is intended for wholesale orders only.",
+            "present",
+        ),
+        (
+            "To report adverse events, call (202) 555-0147.\n"
+            "For wholesale orders only, call (202) 555-0148.",
+            "present",
+        ),
+        (
+            "To report adverse events, call (202) 555-0147. "
+            "The same phone number may also be used for wholesale orders.",
+            "present",
+        ),
     ],
 )
 def test_adverse_event_contact_checks_the_report_purpose(text, expected):
@@ -181,7 +221,11 @@ def test_contextual_cue_ranges_point_to_the_actual_evidence():
 
 
 @pytest.mark.parametrize(
-    "heading", ["Directions:", "Back Panel", "Side Panel", "Information Panel:", "Left Panel:", "Right Panel:"],
+    "heading",
+    [
+        "Directions:", "Back Panel", "Side Panel", "Information Panel:", "Left Panel:", "Right Panel:",
+        "[Back Panel]", "[Left Panel]:", "[Right Panel:]", "[Front Panel]",
+    ],
 )
 def test_facts_cues_do_not_cross_panel_or_section_boundaries(heading):
     results = statuses(f"Supplement Facts\n{heading}\nServing Size 2 Capsules\nAmount Per Serving")
@@ -234,7 +278,12 @@ def test_per_dose_amounts_do_not_supply_net_quantity(wording):
 
 
 @pytest.mark.parametrize(
-    "wording", ["0 capsules", "0.0 mL", "0/2 tablets", "1/0 tablets", "2 capsules per container"],
+    "wording",
+    [
+        "0 capsules", "0.0 mL", "0/2 tablets", "1/0 tablets", "2 capsules per container",
+        "2 capsules / bottle", "2 capsules\nper bottle", "2 capsules (5 g)\nper bottle",
+        "2 capsules;\nper bottle",
+    ],
 )
 def test_invalid_serving_amounts_do_not_supply_serving_size(wording):
     assert statuses(f"Supplement Facts\nServing Size {wording}")["US-SERVING-SIZE"] == "missing"
@@ -248,11 +297,16 @@ def test_invalid_declared_measures_do_not_supply_a_net_cue(wording):
     assert statuses(f"Front Panel:\n{wording}")["US-NET-QUANTITY"] == "missing"
 
 
-@pytest.mark.parametrize("panel", ["Left Panel", "Right Panel"])
+@pytest.mark.parametrize("panel", ["Left Panel", "Right Panel", "[Back Panel]", "[Left Panel:]", "[Right Panel]"])
 @pytest.mark.parametrize("wording", ["60 Capsules", "Net Wt. 5.2 oz (147 g)"])
 def test_net_quantity_does_not_borrow_from_later_panels(panel, wording):
     text = f"Front Panel:\nVitamin C Supplement\n{panel}:\n{wording}"
     assert statuses(text)["US-NET-QUANTITY"] == "missing"
+
+
+def test_bracketed_nonfront_marker_closes_identity_scope():
+    text = "[Back Panel]\nVitamin C Supplement"
+    assert statuses(text)["US-IDENTITY"] == "missing"
 
 
 @pytest.mark.parametrize(

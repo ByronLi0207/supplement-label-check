@@ -25,7 +25,8 @@ _ALLERGEN_GUIDE = (
 )
 _NPA_REPORTS = "https://www.nanpa.com/reports/npa-reports"
 
-# NANPA's 2026-12-01 NPA database, filtered to US geographic codes in service.
+# From the NANPA NPA database dated 2026-12-01, keep NPA_ID where USE=G,
+# COUNTRY=US, and IN_SERVICE=Y. The report source links to the public CSV.
 # Geographic assignments are a cue. Shared toll-free codes need review.
 _US_AREA_CODES = frozenset("""
     201 202 203 205 206 207 208 209 210 212 213 214 215 216 217 218 219 220
@@ -114,19 +115,19 @@ _BARE_WEIGHT = re.compile(
     rf"^[ \t]*{_QUANTITY}[ \t]*{_WEIGHT_UNIT}\b(?:{_SECOND_MEASURE})?{_NET_END}",
     _LINE_FLAGS,
 )
-_FRONT_HEADING = re.compile(
-    rf"[ \t]*{FRONT_PANEL}[ \t]*:?[ \t]*", re.IGNORECASE,
-)
+_FRONT_MARKER = rf"(?:{FRONT_PANEL}\b|\[[ \t]*{FRONT_PANEL}[ \t]*:?[ \t]*\](?=[ \t:;|]|$))"
+_OTHER_MARKER = rf"(?:{OTHER_PANELS}\b|\[[ \t]*{OTHER_PANELS}[ \t]*:?[ \t]*\](?=[ \t:;|]|$))"
+_FRONT_HEADING = re.compile(rf"[ \t]*{_FRONT_MARKER}[ \t]*:?[ \t]*", re.IGNORECASE)
 _BODY_SECTION = (
     r"(?:supplement[ \t]+facts|nutrition[ \t]+facts|"
     r"(?:(?:suggested|recommended)[ \t]+)?(?:directions?|use|usage|dosage)|"
     r"warnings?|cautions?|precautions?|storage|other[ \t]+information|other[ \t]+ingredients|"
     r"ingredients(?![ \t]*(?:[|;][ \t]*)?(?:amount[ \t]+per|each[ \t]+))|"
-    rf"{OTHER_PANELS}|"
     r"(?:distributed|packed|manufactured)[ \t]+(?:by|for)|"
     r"(?:(?:for[ \t]+)?adults[:,]?[ \t]+)?(?:take|chew|swallow|mix))"
 )
-_BODY_HEADING = re.compile(rf"^[ \t]*{_BODY_SECTION}\b", re.IGNORECASE)
+_BODY_BOUNDARY = rf"(?:{_BODY_SECTION}\b|{_OTHER_MARKER})"
+_BODY_HEADING = re.compile(rf"^[ \t]*{_BODY_BOUNDARY}", re.IGNORECASE)
 _IDENTITY = re.compile(
     r"^[ \t]*(?!(?:supplement|do|never|take|use|ask|consult|avoid|keep|stop|read|before|"
     r"after|warning|caution|directions?)\b)"
@@ -146,13 +147,14 @@ _FACTS_TITLE = re.compile(
 )
 _ROW_START = r"(?:^|[:;|])[ \t]*"
 _FACTS_END = re.compile(
-    rf"{_ROW_START}(?:{_BODY_SECTION}|{FRONT_PANEL})\b", _LINE_FLAGS,
+    rf"{_ROW_START}(?:{_BODY_BOUNDARY}|{_FRONT_MARKER})", _LINE_FLAGS,
 )
 _SERVING_SIZE = re.compile(
     rf"{_ROW_START}{_SERVING_LABEL}[ \t]*:?[ \t]*(?:\n[ \t]*)?"
     rf"(?P<quantity>{_NUMBER})[ \t]*{_SERVING_UNIT}\b"
-    r"(?![ \t]*(?:\([ \t]*|\([ \t]*[0-9][^\n)]*\)[ \t]*)?(?:\n[ \t]*)?"
-    r"(?:per|in)[ \t]+(?:the[ \t]+)?(?:containers?|bottles?|packages?)\b)",
+    r"(?![ \t]*(?:\([ \t]*|\([ \t]*[0-9][^\n)]*\)[ \t]*)?"
+    r"(?:[;|\n][ \t]*)*(?:(?:per|in)\b|/)[ \t]*(?:\n[ \t]*)?"
+    r"(?:(?:the|this|each)[ \t]+)?(?:containers?|bottles?|packages?)\b)",
     re.IGNORECASE | re.MULTILINE,
 )
 _INGREDIENT_COLUMN = r"(?:dietary[ \t]+)?(?:ingredients?|nutrients?)"
@@ -181,7 +183,7 @@ _MAILING_ADDRESS = (
     rf"[^\n;|]*(?:\n[ \t]*[^\n;|]+){{0,2}}[ \t,]+{_STATE}[ \t]+\d{{5}}(?:-\d{{4}})?\b"
 )
 _CONTACT = re.compile(rf"(?P<international>{_INTERNATIONAL_PHONE})|{_PHONE}|{_MAILING_ADDRESS}", re.IGNORECASE)
-_CONTACT_BREAK = re.compile(r"[;|!?]|(?<!\b[A-Z])(?<!\btel)\.(?=[ \t]+[A-Z])", re.IGNORECASE)
+_CONTACT_BREAK = re.compile(r"([;|!?]|(?<!\b[A-Z])(?<!\btel)\.(?=[ \t]+[A-Z]))", re.IGNORECASE)
 _CONTACT_LABEL = re.compile(r"[ \t]*(?:(?:phone|telephone|tel\.?|call|address)[ \t]*:?)?[ \t]*", re.IGNORECASE)
 _ADVERSE_TERM = r"(?:adverse[ \t-]+(?:events?|reactions?)|side[ \t-]+effects?)"
 _REPORTING_PURPOSE = re.compile(
@@ -193,14 +195,24 @@ _REPORTING_PURPOSE = re.compile(
 _ADVERSE_TOPIC = re.compile(rf"\b(?:for|about|regarding)[ \t]+(?:serious[ \t]+)?{_ADVERSE_TERM}\b", re.IGNORECASE)
 _THIRD_PARTY_CONTACT = re.compile(
     r"\b(?:a|the|your|call|phone|contact|to)[ \t]+(?:doctor|physician|clinician|pharmacist|"
-    r"health[ \t]*care[ \t]+(?:provider|professional))\b"
+    r"health[ \t-]*care[ \t]+(?:provider|professional))\b"
     r"|\b(?:to|call|contact|at|with)[ \t]+(?:the[ \t]+)?"
     r"(?:fda|food[ \t]+and[ \t]+drug[ \t]+administration|cdc|health[ \t]+department)\b"
     r"|\b(?:medwatch|poison[ \t]+control(?:[ \t]+center)?)\b",
     re.IGNORECASE,
 )
-_OTHER_CONTACT_PURPOSE = re.compile(
-    r"\b(?:wholesale|sales|orders?|ordering|fax|nutrition[ \t]+information)\b",
+_OTHER_PURPOSE = r"(?:wholesale(?:[ \t]+orders?)?|sales(?:[ \t]+orders?)?|orders?|ordering|fax|nutrition[ \t]+information)"
+_OTHER_CONTACT_PURPOSE = re.compile(rf"\b{_OTHER_PURPOSE}\b", re.IGNORECASE)
+_RESTRICTED_CONTACT_PURPOSE = re.compile(
+    rf"\b(?:(?:only|solely|exclusively)[ \t]+(?:be[ \t]+used[ \t]+)?(?:for[ \t]+)?{_OTHER_PURPOSE}"
+    rf"|{_OTHER_PURPOSE}(?:[ \t]+use)?[ \t]+(?:only|solely|exclusively)"
+    rf"|(?:restricted|reserved)[ \t]+(?:to|for)[ \t]+{_OTHER_PURPOSE})\b",
+    re.IGNORECASE,
+)
+_SAME_CONTACT = re.compile(
+    r"\b(?:this|that|same|the[ \t]+(?:same|above|reporting))[ \t]+"
+    r"(?:(?:phone|telephone|contact|reporting|mailing)[ \t]+)?"
+    r"(?P<kind>number|phone|telephone|address|contact|line)\b",
     re.IGNORECASE,
 )
 _NEGATION = (
@@ -289,9 +301,38 @@ def _match_amount_heading(text: str) -> tuple[str, tuple[tuple[int, int], ...]]:
     return _match_facts_cue(text, _AMOUNT_HEADING)
 
 
+def _contact_key(match: re.Match) -> tuple[str, str]:
+    if match["area"]:
+        return "phone", re.sub(r"\D", "", match.group())[-10:]
+    if match["international"]:
+        return "phone", re.sub(r"\D", "", match.group())
+    return "address", " ".join(match.group().casefold().split())
+
+
+def _referenced_contact(clause: str, preceding: str) -> tuple[str, str]:
+    reference = _SAME_CONTACT.search(clause)
+    if not reference or not _RESTRICTED_CONTACT_PURPOSE.search(clause) or _CONTACT.search(clause):
+        return "", ""
+
+    # Resolve the reference against the nearest contact within two line breaks.
+    preceding = "\n".join(preceding.split("\n")[-3:])
+    last = None
+    for candidate in _CONTACT.finditer(preceding):
+        last = candidate
+    if last is None:
+        return "", ""
+    key = _contact_key(last)
+    kind = reference["kind"].casefold()
+    if kind == "contact" or (kind == "address") == (key[0] == "address"):
+        return key
+    return "", ""
+
+
 def _match_adverse_contact(text: str) -> tuple[str, tuple[tuple[int, int], ...]]:
     ambiguous = ()
     confirmed = ()
+    reporting_contacts = {}
+    restricted_contacts = {}
     for match in _CONTACT.finditer(text):
         start, end = match.span()
         line_start = text.rfind("\n", 0, start) + 1
@@ -314,27 +355,40 @@ def _match_adverse_contact(text: str) -> tuple[str, tuple[tuple[int, int], ...]]
         area = match.group("area")
         uncertain = area is not None and area not in _US_AREA_CODES
         foreign = match.group("international") or _EXPLICIT_FOREIGN.search(purpose)
+        evidence = ((purpose_start, line_end),)
+        key = _contact_key(match)
+        if _RESTRICTED_CONTACT_PURPOSE.search(purpose):
+            restricted_contacts.setdefault(key, evidence)
         if _REPORTING_PURPOSE.search(purpose):
-            evidence = ((purpose_start, line_end),)
             if unrelated or foreign or _NEGATED_REPORTING.search(purpose):
                 return "review", confirmed + evidence
             if uncertain or _THIRD_PARTY_CONTACT.search(purpose):
                 if not ambiguous:
                     ambiguous = evidence
                 continue
+            reporting_contacts.setdefault(key, evidence)
             if not confirmed:
                 confirmed = evidence
         elif not (unrelated or foreign or ambiguous):
             ambiguous = (match.span(),)
 
     # Inspect separate clauses before accepting a contact as a positive cue.
+    for key, evidence in restricted_contacts.items():
+        if key in reporting_contacts:
+            return "review", reporting_contacts[key] + evidence
     for line in re.finditer(r"[^\n]+", text):
+        clause_start = line.start()
         for clause in _CONTACT_BREAK.split(line.group()):
             if _NEGATED_REPORTING.search(clause) or (
                 _EXPLICIT_FOREIGN.search(clause)
                 and (_REPORTING_PURPOSE.search(clause) or _ADVERSE_TOPIC.search(clause))
             ):
                 return "review", confirmed + (line.span(),)
+            preceding = text[max(0, clause_start - 240):clause_start]
+            referenced = _referenced_contact(clause, preceding)
+            if referenced in reporting_contacts:
+                return "review", reporting_contacts[referenced] + (line.span(),)
+            clause_start += len(clause)
     if confirmed:
         return "present", confirmed
     return ("review", ambiguous) if ambiguous else ("missing", ())

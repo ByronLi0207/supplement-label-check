@@ -2,6 +2,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+from xml.etree import ElementTree
 
 
 DEMO = Path(__file__).resolve().parents[1] / "examples" / "run_demo.py"
@@ -51,3 +52,14 @@ def test_demo_check_detects_preview_stale_for_a_pdf_byte_change(tmp_path):
 
     assert run.returncode == 1
     assert "Refresh the US gap preview" in run.stderr
+
+
+def test_preview_description_includes_gap_and_sourced_line_four_evidence():
+    svg = DEMO.parent / "reports" / "us-gaps-preview.svg"
+    description = ElementTree.parse(svg).getroot().findtext("{http://www.w3.org/2000/svg}desc") or ""
+    text = " ".join(description.split())
+
+    assert "US-SERVING-SIZE | Serving size Cue not found" in text
+    assert "US-AMOUNT-HEADING | Per-serving amount heading Cue found" in text
+    assert "First cue match at line 4" in text
+    assert "21 CFR 101.36" in text
