@@ -83,6 +83,61 @@ def test_bilingual_ingredients_heading_with_amount_on_next_line():
     assert findings["CA-10"] == "review"
 
 
+@pytest.mark.parametrize(
+    "text,expected",
+    [
+        ("Directions:\n2 capsules daily", "missing"),
+        ("Directions:\n2 capsules.", "missing"),
+        ("Mode d\u2019emploi :\n\n2 comprim\u00e9s par jour", "missing"),
+        ("Posologie\n2 comprim\u00e9s", "missing"),
+        ("Medicinal ingredients:\nVitamin C\n100 mg per tablet", "missing"),
+        ("2 capsules", "review"),
+        ("60 mL", "review"),
+        ("North Arc Vitamins\n60 capsules\nNPN 00000000", "present"),
+        ("60 tablets / comprim\u00e9s\nNPN 00000000", "present"),
+        ("Principal display panel:\n60 capsules", "present"),
+        ("Directions:\n2 capsules.\nFront panel:\n60 capsules", "present"),
+        ("Directions: Take 2 capsules.\nNet wt.: 50 g", "present"),
+        ("Quantit\u00e9 nette / Net amount:\n45,5 g", "present"),
+    ],
+)
+def test_net_amount_requires_package_context(text, expected):
+    assert statuses(text)["CA-03"] == expected
+
+
+@pytest.mark.parametrize(
+    "ingredient_block",
+    [
+        "Medicinal ingredients\nVitamin C (ascorbic acid)\n100 mg per tablet",
+        "Medicinal ingredients: Vitamin C\n100 mg per tablet",
+        "Ingr\u00e9dients m\u00e9dicinaux\nVitamine C (acide ascorbique)\n100,5 mg par comprim\u00e9",
+    ],
+)
+def test_medicinal_ingredient_quantity_can_be_wrapped(ingredient_block):
+    assert statuses(ingredient_block)["CA-06"] == "present"
+
+
+@pytest.mark.parametrize(
+    "following_text",
+    [
+        "\n\n100 mg",
+        "\n  Directions:\n  100 mg daily",
+        "\nMode d\u2019emploi : 100 mg par jour",
+        "\nNet weight: 100 mg",
+        "\nOther information\n100 mg",
+    ],
+)
+def test_ingredient_amount_stays_within_section_and_paragraph(following_text):
+    assert statuses("Medicinal ingredients:\nVitamin C" + following_text)["CA-06"] == "missing"
+
+
+def test_net_amount_and_ingredient_evidence_ranges_use_text_lines():
+    text = "Net weight:\r\n50 g\r\nMedicinal ingredients\r\nVitamin C\r\n100 mg per tablet"
+    by_id = {finding.rule.id: finding for finding in evaluate(text, RULES)}
+    assert by_id["CA-03"].line_ranges == ((1, 2),)
+    assert by_id["CA-06"].line_ranges == ((3, 5),)
+
+
 def test_homeopathic_product_number_is_a_cue_only():
     findings = statuses("DIN-HM 00000000")
     assert findings["CA-02"] == "present"

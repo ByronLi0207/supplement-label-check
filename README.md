@@ -2,7 +2,9 @@
 
 Supplement Label Check turns a plain-text Canadian natural health product or US dietary supplement label into a source-linked gap report in Markdown and PDF.
 
-Use it to organize a draft label review before handing the label and product records to a qualified reviewer. Each finding shows what to check, the official source and date consulted, and any matching line numbers in your transcript. The checker runs locally after installation. It sends no label text across the network and does not copy label text into the reports.
+Use it to organize a draft label review before handing the label and product records to a qualified reviewer. Each finding shows what to check, the official source and date consulted, and line ranges for the first matching text cues. The checker runs locally after installation. It sends no label text across the network and does not copy label text into the reports.
+
+Open the fictional US gap report to see its first-page follow-up index and the source-linked findings. [Markdown report](examples/reports/us-gaps.md) · [PDF report](examples/reports/us-gaps.pdf)
 
 ## Installation
 
@@ -18,7 +20,7 @@ In Windows PowerShell, activate with `.venv\Scripts\Activate.ps1`. Installation 
 
 ## Quick start
 
-Transcribe the packaging into a UTF-8 text file, preserving headings and line breaks. Include the text from all applicable panels and keep any artwork and licence documents for the human review. Canadian text may include English, French or both.
+Transcribe the packaging into a UTF-8 text file, preserving headings and line breaks. Start with the front panel and place headings such as `Front panel` and `Directions` on separate lines to give the quantity cues context. Include the text from all applicable panels and keep any artwork and licence documents for the human review. Canadian text may include English, French or both.
 
 ```sh
 supplement-label-check ca examples/inputs/ca-gaps.txt --output-dir demo/ca-gaps
@@ -33,29 +35,34 @@ Run all four examples with one command from the repository root:
 python examples/run_demo.py
 ```
 
+To rerun the demonstration, choose a fresh directory with `--output-dir` or pass `--overwrite` to replace the previous demo reports.
+
 ## Example results
 
 All four label transcripts are fictional and in English. The two cue-complete fixtures contain the cues checked in their respective lists. Their reports still require human review, including bilingual content for Canada. The Canadian sample NPN is a fictional placeholder. The gap fixtures omit selected cues on purpose.
 
-| Market and example | Input | Generated reports |
-| --- | --- | --- |
-| Canada, cue-complete | [Text](examples/inputs/ca-complete.txt) | [Markdown](examples/reports/ca-complete.md) · [PDF](examples/reports/ca-complete.pdf) |
-| Canada, with gaps | [Text](examples/inputs/ca-gaps.txt) | [Markdown](examples/reports/ca-gaps.md) · [PDF](examples/reports/ca-gaps.pdf) |
-| United States, cue-complete | [Text](examples/inputs/us-complete.txt) | [Markdown](examples/reports/us-complete.md) · [PDF](examples/reports/us-complete.pdf) |
-| United States, with gaps | [Text](examples/inputs/us-gaps.txt) | [Markdown](examples/reports/us-gaps.md) · [PDF](examples/reports/us-gaps.pdf) |
-
-```text
-US cue-complete: Cue found: 6 | Cue not found: 0 | Manual review: 11
-US with gaps:   Cue found: 2 | Cue not found: 4 | Manual review: 11
-```
+| Market and example | Cue found | Cue not found | Manual review | Input | Generated reports |
+| --- | ---: | ---: | ---: | --- | --- |
+| Canada, cue-complete | 9 | 0 | 13 | [Text](examples/inputs/ca-complete.txt) | [Markdown](examples/reports/ca-complete.md) · [PDF](examples/reports/ca-complete.pdf) |
+| Canada, with gaps | 0 | 9 | 13 | [Text](examples/inputs/ca-gaps.txt) | [Markdown](examples/reports/ca-gaps.md) · [PDF](examples/reports/ca-gaps.pdf) |
+| United States, cue-complete | 6 | 0 | 11 | [Text](examples/inputs/us-complete.txt) | [Markdown](examples/reports/us-complete.md) · [PDF](examples/reports/us-complete.pdf) |
+| United States, with gaps | 2 | 4 | 11 | [Text](examples/inputs/us-gaps.txt) | [Markdown](examples/reports/us-gaps.md) · [PDF](examples/reports/us-gaps.pdf) |
 
 ## Reading a report
 
 | Result | Interpretation |
 | --- | --- |
-| Cue found | All configured cue groups for this check matched. Inspect the indicated lines in context. |
-| Cue not found | At least one configured cue is missing from the transcript. Check the artwork, alternate wording and applicability before editing the label. |
-| Manual review | Bring the original artwork, product records or market context to a qualified reviewer. |
+| Cue found | A configured text cue matched. Inspect its first match in context. |
+| Cue not found | The full text cue was missing from the transcript. Check the artwork, alternate wording and applicability before editing the label. |
+| Manual review | Context was ambiguous or the rule needs evidence from artwork, product records or market context. |
+
+The follow-up index lists missing and ambiguous cues before the full rule list. For example, the fictional US gap report directs the reviewer to the serving size declaration.
+
+> **US-SERVING-SIZE | Serving size**
+>
+> **Cue not found.** Look for a Serving Size declaration that gives a quantity and a unit suited to the dosage form.
+
+Use the rule ID to jump to the official source and follow-up details. Where text was found, the report gives the first matching line or span for each cue component. In the complete Canadian example, the ingredient heading and its quantity span lines 10–11. Send the report, transcript and original artwork together to support that review.
 
 ## Scope and limits
 
@@ -66,9 +73,10 @@ US with gaps:   Cue found: 2 | Cue not found: 4 | Manual review: 11
 
 ## Test and verify
 
-With the virtual environment active, install the development dependencies and run:
+With the virtual environment active, upgrade pip before installing the development dependencies. Older pip versions bundled with Python 3.9 can fail to install this project in editable mode.
 
 ```sh
+python -m pip install --upgrade pip
 python -m pip install -e '.[dev]'
 sh scripts/check.sh
 ```

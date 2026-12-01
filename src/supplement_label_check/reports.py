@@ -19,9 +19,9 @@ DISCLAIMER = (
 )
 
 STATUS = {
-    "present": ("Cue found", "Inspect the matched lines in context."),
+    "present": ("Cue found", "Inspect the first cue matches in context."),
     "missing": ("Cue not found", "Check the original label, alternate wording and applicability."),
-    "review": ("Manual review", "Check the relevant artwork, product records and context."),
+    "review": ("Manual review", "Resolve ambiguous cues and check the relevant artwork or records."),
 }
 
 
@@ -42,24 +42,49 @@ def _heading(finding: Finding) -> str:
     return f"{finding.rule.id} | {finding.rule.title}"
 
 
+def _anchor(finding: Finding) -> str:
+    return f"rule-{finding.rule.id.lower()}"
+
+
+def _follow_up(report: Report) -> tuple[Finding, ...]:
+    return tuple(
+        finding for finding in report.findings
+        if finding.status == "missing" or (finding.status == "review" and finding.line_ranges)
+    )
+
+
 def _evidence(finding: Finding) -> str:
-    if not finding.lines:
+    if not finding.line_ranges:
         return ""
-    line_numbers = ", ".join(str(line) for line in finding.lines)
-    title = "Matched line" if len(finding.lines) == 1 else "Matched lines"
-    return f"{title}: {line_numbers}"
+    ranges = finding.line_ranges
+    numbers = ", ".join(str(first) if first == last else f"{first}-{last}" for first, last in ranges)
+    match_word = "match" if len(ranges) == 1 else "matches"
+    line_word = "line" if len(ranges) == 1 and ranges[0][0] == ranges[0][1] else "lines"
+    return f"First cue {match_word} at {line_word} {numbers}"
 
 
 def markdown_report(report: Report) -> str:
     lines = [
         "# Supplement label gap report", "", f"**{report.market}**", "", DISCLAIMER, "",
         report.scope, "", " | ".join(report.summary()), "",
+    ]
+    follow_up = _follow_up(report)
+    if follow_up:
+        lines.extend(("## Follow-up at a glance", ""))
+        lines.extend(
+            f"- [{_heading(finding)}](#{_anchor(finding)}) "
+            f"**{STATUS[finding.status][0]}.** {finding.rule.detail}"
+            for finding in follow_up
+        )
+        lines.append("")
+    lines.extend((
         "## Result guide", "",
         *(f"- **{label}**. {guide}" for label, guide in STATUS.values()),
         "", "## Findings", "",
-    ]
+    ))
     for finding in report.findings:
         rule = finding.rule
+        lines.extend((f'<a name="{_anchor(finding)}"></a>', ""))
         lines.extend((f"### {_heading(finding)}", "", f"**{STATUS[finding.status][0]}**", "", rule.detail, ""))
         if rule.context:
             lines.extend((rule.context, ""))
@@ -106,6 +131,7 @@ def pdf_report(report: Report) -> bytes:
     heading = ParagraphStyle("heading", parent=body, fontName="Helvetica-Bold", fontSize=11,
                              leading=15, textColor=navy, spaceBefore=8, spaceAfter=2)
     source_style = ParagraphStyle("source", parent=body, fontSize=8.5, leading=12, spaceAfter=1)
+    link_color = "#145889"
 
     story = [
         Paragraph("Supplement label gap report", title),
@@ -113,14 +139,23 @@ def pdf_report(report: Report) -> bytes:
         Paragraph(escape(DISCLAIMER), body),
         Paragraph(escape(report.scope), body),
         Paragraph("<b>" + escape(" | ".join(report.summary())) + "</b>", body),
+    ]
+    follow_up = _follow_up(report)
+    if follow_up:
+        story.append(Paragraph("Follow-up at a glance", heading))
+        for finding in follow_up:
+            link = f'<link href="#{_anchor(finding)}" color="{link_color}"><u>{escape(_heading(finding))}</u></link>'
+            status = escape(STATUS[finding.status][0])
+            story.append(Paragraph(f"{link}<br/><b>{status}.</b> {escape(finding.rule.detail)}", body))
+    story.extend((
         Paragraph("Result guide", heading),
         *(Paragraph(f"<b>{escape(label)}</b>. {escape(guide)}", body)
           for label, guide in STATUS.values()),
-    ]
+    ))
     for finding in report.findings:
         rule = finding.rule
         items = [
-            Paragraph(escape(_heading(finding)), heading),
+            Paragraph(f'<a name="{_anchor(finding)}"/>{escape(_heading(finding))}', heading),
             Paragraph(f"<b>{escape(STATUS[finding.status][0])}</b>", body),
             Paragraph(escape(rule.detail), body),
         ]
@@ -131,7 +166,7 @@ def pdf_report(report: Report) -> bytes:
             items.append(Paragraph(escape(evidence), body))
         for source in rule.sources:
             link = (
-                f'<link href={quoteattr(source.url)} color="#145889"><u>'
+                f'<link href={quoteattr(source.url)} color="{link_color}"><u>'
                 f"{escape(source.section)}</u></link> (accessed {escape(source.accessed)})"
             )
             items.append(Paragraph(link, source_style))

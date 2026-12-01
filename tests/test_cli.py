@@ -33,6 +33,7 @@ def test_cli_writes_both_formats_with_an_official_source_for_each_rule(tmp_path,
         reference.get_object()["/A"]["/URI"]
         for page in pdf.pages
         for reference in page.get("/Annots", [])
+        if "/URI" in reference.get_object().get("/A", {})
     }
     assert "qualified" in markdown.lower() and "qualified" in pdf_text.lower()
     assert "Cue not found" in markdown and "Cue not found" in pdf_text
@@ -53,7 +54,7 @@ def test_cli_accepts_utf8_bom_and_does_not_echo_label_text(tmp_path):
     assert run.returncode == 0, run.stderr
     markdown = (output / "report.md").read_text(encoding="utf-8")
     assert "Sensitive draft" not in run.stdout + markdown
-    assert "Matched line: 2" in markdown
+    assert "First cue match at line 2" in markdown
 
 
 @pytest.mark.parametrize(
@@ -116,3 +117,38 @@ def test_cli_rejects_an_oversize_transcript(tmp_path):
     assert run.returncode == 2
     assert "1 MiB" in run.stderr
     assert not output.exists()
+
+
+@pytest.mark.parametrize(("market", "gap"), [("ca", "CA-02"), ("us", "US-IDENTITY")])
+def test_report_links_first_page_gap_index_to_details(tmp_path, market, gap):
+    label = ROOT / "examples" / "inputs" / f"{market}-gaps.txt"
+    output = tmp_path / "reports"
+
+    run = run_cli(market, label, output)
+
+    assert run.returncode == 0, run.stderr
+    markdown = (output / "report.md").read_text(encoding="utf-8")
+    index = markdown.split("## Follow-up at a glance", 1)[1].split("## Result guide", 1)[0]
+    assert f"](#rule-{gap.lower()})" in index
+    assert "Cue not found." in index
+    assert f'<a name="rule-{gap.lower()}"></a>' in markdown
+
+    pdf = PdfReader(output / "report.pdf")
+    first_page = pdf.pages[0]
+    page_text = first_page.extract_text()
+    assert gap in page_text.split("Result guide", 1)[0]
+    assert any("/Dest" in ref.get_object() for ref in first_page["/Annots"])
+
+
+def test_report_shows_multiline_evidence_in_both_formats(tmp_path):
+    label = tmp_path / "label.txt"
+    label.write_text("Medicinal ingredients\nVitamin C 100 mg\n", encoding="utf-8")
+    output = tmp_path / "output"
+
+    run = run_cli("ca", label, output)
+
+    assert run.returncode == 0, run.stderr
+    markdown = (output / "report.md").read_text(encoding="utf-8")
+    pdf = PdfReader(output / "report.pdf")
+    pdf_text = "\n".join(page.extract_text() for page in pdf.pages)
+    assert "First cue match at lines 1-2" in markdown and "First cue match at lines 1-2" in pdf_text

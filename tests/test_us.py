@@ -53,7 +53,10 @@ def test_directions_and_empty_headings_do_not_supply_quantities():
     "text,rule_id",
     [
         ("Vitamin C Supplement", "US-IDENTITY"),
+        ("Bee pollen supplement", "US-IDENTITY"),
+        ("Fable Ridge Vitamin C Dietary Supplement", "US-IDENTITY"),
         ("60 Capsules", "US-NET-QUANTITY"),
+        ("Directions:\nTake one.\n\nFront Panel:\n60 Capsules", "US-NET-QUANTITY"),
         ("Net wt. 5.2 oz (147 g)", "US-NET-QUANTITY"),
         ("Net wt:\n0.75 lb (340 g)", "US-NET-QUANTITY"),
         ("Net 32 fl oz (1 qt)", "US-NET-QUANTITY"),
@@ -61,8 +64,9 @@ def test_directions_and_empty_headings_do_not_supply_quantities():
         ("Supplement Facts; Serv size 2 tablets", "US-SERVING-SIZE"),
         ("Each Tablet Contains", "US-AMOUNT-HEADING"),
         ("Amount per 2 Tablets", "US-AMOUNT-HEADING"),
-        ("+1 (202) 555-0147", "US-ADVERSE-EVENT-CONTACT"),
-        ("PO Box 101, Example Cove, OR 97000", "US-ADVERSE-EVENT-CONTACT"),
+        ("To report a serious adverse event, call +1 (202) 555-0147", "US-ADVERSE-EVENT-CONTACT"),
+        ("Adverse event reporting:\nPhone: (202) 555-0147", "US-ADVERSE-EVENT-CONTACT"),
+        ("Report adverse events to:\nPO Box 101, Example Cove, OR 97000", "US-ADVERSE-EVENT-CONTACT"),
     ],
 )
 def test_common_alternative_forms_are_recognized(text, rule_id):
@@ -71,3 +75,46 @@ def test_common_alternative_forms_are_recognized(text, rule_id):
 
 def test_marketing_sentence_is_not_a_supplement_facts_heading():
     assert statuses("Read the Supplement Facts before use.")["US-FACTS-TITLE"] == "missing"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Do not use this supplement.",
+        "Ask a doctor before taking this dietary supplement.",
+        "Directions:\nAdults should take this supplement.",
+    ],
+)
+def test_usage_statements_are_not_identity_cues(text):
+    assert statuses(text)["US-IDENTITY"] == "missing"
+
+
+@pytest.mark.parametrize("heading", ["Directions:", "Suggested Use", "Recommended dosage:", "Warning:"])
+def test_bare_dosage_in_the_body_is_not_package_quantity(heading):
+    text = f"Vitamin C Supplement\n{heading}\nFor adults, take\n2 capsules."
+    assert statuses(text)["US-NET-QUANTITY"] == "missing"
+
+
+@pytest.mark.parametrize(
+    "text,expected",
+    [
+        ("+1 (202) 555-0147", "review"),
+        ("PO Box 101, Example Cove, OR 97000", "review"),
+        ("Wholesale orders only, call (202) 555-0147.", "missing"),
+        ("Wholesale orders:\nPhone: (202) 555-0147", "missing"),
+        ("Adverse events will be reviewed. Wholesale orders: (202) 555-0147", "missing"),
+    ],
+)
+def test_adverse_event_contact_checks_the_report_purpose(text, expected):
+    assert statuses(text)["US-ADVERSE-EVENT-CONTACT"] == expected
+
+
+def test_contextual_cue_ranges_point_to_the_actual_evidence():
+    text = (
+        "Directions:\n2 capsules.\n\n"
+        "Front Panel:\n60 Capsules\n\n"
+        "Adverse-event reporting:\nCall (202) 555-0147\n"
+    )
+    findings = {finding.rule.id: finding for finding in evaluate(text, RULES)}
+    assert findings["US-NET-QUANTITY"].line_ranges == ((5, 5),)
+    assert findings["US-ADVERSE-EVENT-CONTACT"].line_ranges == ((7, 8),)

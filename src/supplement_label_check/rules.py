@@ -2,7 +2,12 @@
 
 from dataclasses import dataclass
 import re
+from typing import Callable, Optional
 import unicodedata
+
+
+Span = tuple[int, int]
+ContextMatcher = Callable[[str], tuple[str, tuple[Span, ...]]]
 
 
 @dataclass(frozen=True)
@@ -20,30 +25,44 @@ class Rule:
     sources: tuple[Source, ...]
     groups: tuple[tuple[str, ...], ...] = ()
     context: str = ""
+    matcher: Optional[ContextMatcher] = None
 
 
 @dataclass(frozen=True)
 class Finding:
     rule: Rule
     status: str
-    lines: tuple[int, ...]
+    line_ranges: tuple[Span, ...]
 
 
-def _first_match(text: str, patterns: tuple[str, ...]):
+def _first_match(text: str, patterns: tuple[str, ...]) -> Optional[Span]:
     matches = (re.search(pattern, text, re.IGNORECASE | re.MULTILINE) for pattern in patterns)
-    return min((match.start() for match in matches if match is not None), default=None)
+    return min((match.span() for match in matches if match is not None), default=None)
+
+
+def _match(text: str, rule: Rule) -> tuple[str, tuple[Span, ...]]:
+    if rule.matcher is not None:
+        return rule.matcher(text)
+    if not rule.groups:
+        return "review", ()
+    matches = tuple(_first_match(text, group) for group in rule.groups)
+    status = "missing" if None in matches else "present"
+    return status, tuple(match for match in matches if match is not None)
+
+
+def _line_range(text: str, span: Span) -> Span:
+    first, end = span
+    # Regex spans are end-exclusive. A trailing newline belongs to the previous line.
+    last = max(first, end - 1)
+    return text.count("\n", 0, first) + 1, text.count("\n", 0, last) + 1
 
 
 def evaluate(text: str, rules: tuple[Rule, ...]) -> tuple[Finding, ...]:
-    """Match any alternative within a group and require every group for a full cue."""
+    """Return findings with one-based, inclusive evidence ranges in transcript order."""
     text = unicodedata.normalize("NFC", text.replace("\r\n", "\n").replace("\r", "\n"))
     findings = []
     for rule in rules:
-        if not rule.groups:
-            findings.append(Finding(rule, "review", ()))
-            continue
-        matches = tuple(_first_match(text, group) for group in rule.groups)
-        lines = {text.count("\n", 0, start) + 1 for start in matches if start is not None}
-        status = "missing" if None in matches else "present"
-        findings.append(Finding(rule, status, tuple(sorted(lines))))
+        status, spans = _match(text, rule)
+        ranges = {_line_range(text, span) for span in spans}
+        findings.append(Finding(rule, status, tuple(sorted(ranges))))
     return tuple(findings)

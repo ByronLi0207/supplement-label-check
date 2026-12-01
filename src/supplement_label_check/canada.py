@@ -1,6 +1,9 @@
 """English and French text cues for Canada's amended NHP labelling rules."""
 
-from .rules import Rule, Source
+import re
+from typing import Iterator, Optional
+
+from .rules import Rule, Source, Span
 
 
 _ACCESSED = "2026-12-01"
@@ -76,32 +79,92 @@ _NON_MEDICINAL = (
     r"non[- \t]medicinal[ \t]+ingredients?",
     r"ingr[ée]dients?[ \t]+non[- \t]m[ée]dicin(?:al|aux)",
 )
-_USES = (r"uses?|purpose|recommended[ \t]+uses?", r"usages?|emplois?[ \t]+recommand[ée]s?")
-_DIRECTIONS = (r"directions|(?:recommended[ \t]+)?dose|dosage", r"mode[ \t]+d['’]emploi|posologie")
+_USES = (r"uses?|purpose|(?:recommended|suggested)[ \t]+uses?", r"usages?|emplois?[ \t]+recommand[ée]s?")
+_DIRECTIONS = (r"directions?|(?:recommended[ \t]+)?dose|dosage", r"mode[ \t]+d['’]emploi|posologie")
 _CONTACT_HEADING = r"(?:questions[ \t]*\?|contact(?:[ \t]+information)?|coordonn[ée]es|renseignements)"
+_NET_HEADING = (
+    r"net[ \t]+(?:amount|contents?|quantity|weight|wt\.?|volume)",
+    r"quantit[ée][ \t]+nette|contenu[ \t]+net|poids[ \t]+net|volume[ \t]+net",
+)
+_FRONT_HEADING = r"(?:principal[ \t]+display[ \t]+panel|front[ \t]+panel|espace[ \t]+principal)"
+_PRODUCT_NUMBER = r"\b(?:NPN|DIN[-\u2011]HM)[ \t]*(?::|#|[-–])?[ \t]*[0-9]{8}(?![\w-])"
+_FLAGS = re.IGNORECASE | re.MULTILINE
 
 
 def _section_items(*headings: tuple[str, str]) -> str:
     return "|".join(f"(?:{english}|{french})" for english, french in headings)
 
 
-_NEXT_HEADING = (
+def _bilingual_heading(heading: tuple[str, str]) -> str:
+    english, french = (f"(?:{label})" for label in heading)
+    return rf"(?:{english}(?:[ \t]*/[ \t]*{french})?|{french}(?:[ \t]*/[ \t]*{english})?)"
+
+
+_BODY_HEADING = (
     rf"(?:{_section_items(_MEDICINAL, _NON_MEDICINAL, _USES, _DIRECTIONS)}|"
-    rf"{_CONTACT_HEADING}|{_EXPIRY_HEADING}|{_LOT_HEADING}|warnings?|mises?[ \t]+en[ \t]+garde|"
+    rf"{_CONTACT_HEADING}|warnings?|cautions?|allergens?|allerg[èe]nes?|mises?[ \t]+en[ \t]+garde|"
     r"other[ \t]+information|autres[ \t]+renseignements|product[ \t]+facts|info[- ]produit|"
-    r"drug[ \t]+facts|info[- ]m[ée]dicament|net[ \t]+(?:amount|contents?)|quantit[ée][ \t]+nette|"
-    r"NPN|DIN[- ]HM|product[ \t]+licen[cs]e[ \t]+holder)"
+    r"drug[ \t]+facts|info[- ]m[ée]dicament)"
+)
+_NEXT_HEADING = (
+    rf"(?:{_BODY_HEADING}|{_FRONT_HEADING}|{_EXPIRY_HEADING}|{_LOT_HEADING}|"
+    rf"{_section_items(_NET_HEADING)}|NPN|DIN[- ]HM|product[ \t]+licen[cs]e[ \t]+holder)"
+)
+_PANEL_BOUNDARY = re.compile(
+    rf"^[ \t]*(?:(?P<front>{_FRONT_HEADING})(?=[ \t]*(?:$|:))|"
+    rf"{_BODY_HEADING}(?=[ \t:/?(]|$))",
+    _FLAGS,
+)
+_NET_VALUE = rf"{_NUMBER}[ \t]*(?:{_COUNT_UNIT}|{_WEIGHT_OR_VOLUME})\b"
+_EXPLICIT_NET_AMOUNT = re.compile(
+    rf"^[ \t]*{_bilingual_heading(_NET_HEADING)}"
+    rf"(?:[ \t]*:[ \t]*(?:\n[ \t]*)?|[ \t]*\n[ \t]*|[ \t]+){_NET_VALUE}",
+    _FLAGS,
+)
+_STANDALONE_NET_AMOUNT = re.compile(
+    rf"^[ \t]*{_NET_VALUE}(?:[ \t]*/[ \t]*(?:{_NUMBER}[ \t]*)?{_COUNT_UNIT}\b)?[ \t]*\.?[ \t]*$",
+    _FLAGS,
 )
 
 
-def _section_value(heading: tuple[str, str], value: str) -> str:
-    english, french = heading
-    bilingual = rf"(?:{english}(?:[ \t]*/[ \t]*{french})?|{french}(?:[ \t]*/[ \t]*{english})?)"
-    return (
-        rf"^[ \t]*{bilingual}(?:[ \t]+\([^\n]*\))?[ \t]*"
-        rf"(?::[ \t]*|[ \t]*\n)[ \t]*(?:\n[ \t]*)?"
-        rf"(?![ \t]*{_NEXT_HEADING}(?=[ \t:/?]|$))[^\n]*{value}"
-    )
+def _front_segments(text: str) -> Iterator[tuple[int, int, bool]]:
+    start: Optional[int] = 0
+    labelled = False
+    for boundary in _PANEL_BOUNDARY.finditer(text):
+        if start is not None:
+            yield start, boundary.start(), labelled
+        labelled = bool(boundary["front"])
+        start = boundary.end() if labelled else None
+    if start is not None:
+        yield start, len(text), labelled
+
+
+def _net_amount_cue(text: str) -> tuple[str, tuple[Span, ...]]:
+    explicit = _EXPLICIT_NET_AMOUNT.search(text)
+    if explicit:
+        return "present", (explicit.span(),)
+
+    ambiguous = None
+    for start, end, labelled in _front_segments(text):
+        amount = _STANDALONE_NET_AMOUNT.search(text, start, end)
+        if amount is None:
+            continue
+        if labelled or re.search(_PRODUCT_NUMBER, text[start:end], _FLAGS):
+            return "present", (amount.span(),)
+        if ambiguous is None:
+            ambiguous = amount.span()
+
+    return ("review", (ambiguous,)) if ambiguous else ("missing", ())
+
+
+def _section_value(heading: tuple[str, str], value: str, *, wrapped: bool = False) -> str:
+    prefix = rf"^[ \t]*{_bilingual_heading(heading)}(?:[ \t]+\([^\n]*\))?[ \t]*"
+    content = rf"(?![ \t]*(?:$|{_NEXT_HEADING}(?=[ \t:/?]|$)))"
+    if wrapped:
+        separator = r"(?::[ \t]*(?:\n[ \t]*)?|\n[ \t]*)"
+        preceding_lines = rf"(?:{content}[^\n]+\n)*?"
+        return rf"{prefix}{separator}{preceding_lines}{content}[^\n]*{value}"
+    return rf"{prefix}(?::[ \t]*|\n)[ \t]*(?:\n[ \t]*)?{content}[^\n]*{value}"
 
 
 _EMAIL = r"[a-z0-9._%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}"
@@ -115,23 +178,25 @@ RULES = (
         title="Applicable labelling version and transition",
         detail=(
             "This checklist uses the amended labelling rules that took effect on June 21, 2025. "
-            "Health Canada describes June 22, 2028 as the date amended labels must be used under "
-            "the published transition and exemption. Products licensed before June 21, 2025 may "
-            "use former labels during the transition if they follow the former rules. The 2025 "
-            "Order extends the option to newer licences if the product follows the former rules "
-            "when sold. The Order waives that condition for sales to a manufacturer or distributor. "
-            "Confirm the licence date, sale context and latest requirements."
+            "Products licensed before that date may use labels that follow the former rules during "
+            "the transition. The 2025 Order extends that option to newer licences if the product "
+            "follows the former rules when sold. "
+            "The Order waives that condition for sales to a manufacturer or distributor. Section 3 of the "
+            "Order specifies June 21, 2028 as the repeal date. The Gazette's accompanying analysis "
+            "identifies June 21 as the final exemption day and June 22, 2028 as the first day amended "
+            "labelling is required, consistent with Health Canada's guidance."
         ),
         sources=(
             _guide("a6", "section 6.0"),
             Source("SOR/2022-146, sections 24 and 25(2)", _AMENDING_REGULATIONS, _ACCESSED),
-            Source("Exemption Order SOR/2025-94, sections 2 to 4", _EXEMPTION_ORDER, _ACCESSED),
+            Source("Exemption Order SOR/2025-94, sections 2 to 4 and accompanying analysis", _EXEMPTION_ORDER, _ACCESSED),
             _bulletin("labelling-requirements-compliance-extension", "no. 10, May 11, 2026"),
         ),
         context=(
-            "The Order states June 21, 2028 as its repeal date. Health Canada's May 2026 bulletin calls "
-            "June 21 the current compliance date and describes a proposed extension beyond June 2028. "
-            "Determine applicability before relying on a missing cue."
+            "Health Canada's May 2026 bulletin calls June 21 the compliance date and describes a future "
+            "proposal for an extension beyond June 2028, with draft regulations targeted for spring 2027. "
+            "The dates above come from the published transition and Order. Confirm the current rules, "
+            "licence date and sale context before relying on a missing cue."
         ),
     ),
     Rule(
@@ -143,7 +208,7 @@ RULES = (
             _guide("a2.1", "section 2.1"),
             Source("Health Canada Licensed Natural Health Products Database", _LICENCE_DATABASE, _ACCESSED),
         ),
-        groups=((r"\b(?:NPN|DIN[-\u2011]HM)[ \t]*(?::|#|[-–])?[ \t]*[0-9]{8}(?![\w-])",),),
+        groups=((_PRODUCT_NUMBER,),),
         context="Verify the identifier and its correspondence to the product in the official licence database.",
     ),
     Rule(
@@ -151,12 +216,11 @@ RULES = (
         title="Net amount",
         detail="Look for a count or a weight or volume declaration for the immediate container.",
         sources=(_reg("93", "section 93(e)"), _guide("a2.1", "section 2.1, Tables 2 and 3")),
-        groups=((
-            rf"^[ \t]*(?:(?:net[ \t]+(?:amount|contents?|quantity|weight|volume)|quantit[ée][ \t]+nette|"
-            rf"contenu[ \t]+net|poids[ \t]+net)[ \t]*:?[ \t]*)?{_NUMBER}[ \t]*"
-            rf"(?:{_COUNT_UNIT}|{_WEIGHT_OR_VOLUME})\b",
-        ),),
-        context="Verify that the amount refers to the whole container and appears on the correct panel.",
+        matcher=_net_amount_cue,
+        context=(
+            "A standalone quantity needs an explicit front-panel marker or product-number context. "
+            "Verify that the amount refers to the whole container and appears on the correct panel."
+        ),
     ),
     Rule(
         id="CA-04",
@@ -190,10 +254,10 @@ RULES = (
             _reg("93.1", "sections 93.1(7), 93.4(c) and 93.6(1)(c)"),
             _guide("a2.4", "section 2.4, Table 6.b"),
         ),
-        groups=((_section_value(_MEDICINAL, rf"\b{_NUMBER}[ \t]*{_AMOUNT_UNIT}(?!\w)"),),),
+        groups=((_section_value(_MEDICINAL, rf"\b{_NUMBER}[ \t]*{_AMOUNT_UNIT}(?!\w)", wrapped=True),),),
         context=(
-            "This cue looks at the heading line or first content line. Homeopathic and other "
-            "specialized dosage or potency declarations can need direct review."
+            "The search ends at the next recognized heading or blank line. Review homeopathic "
+            "and other specialized dosage or potency declarations directly."
         ),
     ),
     Rule(
