@@ -57,13 +57,13 @@ Each command writes `report.md` and `report.pdf` to its output directory. Use a 
 
 Both formats show the installed tool version and the ruleset revision. To pair them with a transcript revision, add `--review-id draft-04` with a non-sensitive identifier. Use 1 to 32 ASCII letters, digits, hyphens or underscores, starting with a letter or digit.
 
-Run all four examples with one command from the repository root:
+Run the four base examples with one command from the repository root:
 
 ```sh
 python examples/run_demo.py
 ```
 
-To rerun the demonstration, choose a fresh directory with `--output-dir` or pass `--overwrite` to replace the previous demo reports.
+To add the two walkthroughs below, use `python examples/run_demo.py --include-bilingual --include-ambiguous --output-dir demo/all-cases`. To rerun a demonstration, choose a fresh directory with `--output-dir` or pass `--overwrite` to replace the previous demo reports.
 
 ### Bilingual Canadian walkthrough
 
@@ -74,16 +74,26 @@ python examples/bilingual_label.py demo/ca-bilingual/label.txt
 supplement-label-check ca demo/ca-bilingual/label.txt --output-dir demo/ca-bilingual
 ```
 
+### Ambiguous US serving size
+
+Line 6 of the fictional transcript gives the serving size as `1 g (500 mg)`. The report flags the conflicting quantities for manual review, points to line 6 and cites 21 CFR 101.36(b)(1)(i). [Transcript](examples/inputs/us-ambiguous.txt), [Serving-size finding and sources](examples/reports/us-ambiguous.md#rule-us-serving-size), [Full PDF](examples/reports/us-ambiguous.pdf).
+
+```sh
+supplement-label-check us examples/inputs/us-ambiguous.txt --output-dir demo/us-ambiguous
+```
+
 ## Example results
 
-All four label transcripts are fictional and in English. The two cue-complete fixtures contain the cues checked in their respective lists. Their reports still require human review, including bilingual content for Canada. The Canadian sample NPN is a fictional placeholder. The gap fixtures omit selected cues on purpose.
+All examples are fictional. The two cue-complete fixtures contain the cues checked in their respective lists. Their reports still require human review, including bilingual content for Canada. The Canadian sample NPN is a fictional placeholder. The gap fixtures omit selected cues on purpose. The US serving-size walkthrough has one ambiguous cue among its 12 manual-review items.
 
 | Market and example | Cue found | Cue not found | Manual review | Input | Generated reports |
 | --- | ---: | ---: | ---: | --- | --- |
 | Canada, cue-complete | 9 | 0 | 13 | [Text](examples/inputs/ca-complete.txt) | [Markdown](examples/reports/ca-complete.md) · [PDF](examples/reports/ca-complete.pdf) |
 | Canada, with gaps | 0 | 9 | 13 | [Text](examples/inputs/ca-gaps.txt) | [Markdown](examples/reports/ca-gaps.md) · [PDF](examples/reports/ca-gaps.pdf) |
+| Canada, bilingual walkthrough | 3 | 6 | 13 | [Transcript generator](examples/bilingual_label.py) | [Markdown](examples/reports/ca-bilingual.md) · [PDF](examples/reports/ca-bilingual.pdf) |
 | United States, cue-complete | 6 | 0 | 11 | [Text](examples/inputs/us-complete.txt) | [Markdown](examples/reports/us-complete.md) · [PDF](examples/reports/us-complete.pdf) |
 | United States, with gaps | 2 | 4 | 11 | [Text](examples/inputs/us-gaps.txt) | [Markdown](examples/reports/us-gaps.md) · [PDF](examples/reports/us-gaps.pdf) |
+| United States, ambiguous serving size | 5 | 0 | 12 | [Text](examples/inputs/us-ambiguous.txt) | [Markdown](examples/reports/us-ambiguous.md) · [PDF](examples/reports/us-ambiguous.pdf) |
 
 ## Reading a report
 
@@ -130,7 +140,7 @@ python examples/run_demo.py --check
 python scripts/check_cjk.py
 ```
 
-The demo check verifies the committed bilingual Markdown and PDF alongside the four English examples. Run `python -m pytest -q tests/test_cli.py -k bilingual` to check heading whitespace variants.
+The demo check verifies the four base examples and both walkthroughs, including their Markdown, PDF text and PDF links. Run `python -m pytest -q tests/test_cli.py -k bilingual` to check heading whitespace variants.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the rule and fixture update workflow.
 

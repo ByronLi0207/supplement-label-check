@@ -6,7 +6,7 @@ Self-checking aid only. This report provides no legal or regulatory advice. Have
 
 Comparison basis: selected amended federal label requirements. Review the transition, exemptions and product licence before interpreting text gaps.
 
-Supplement Label Check 0.1.0 | Ruleset revision 2026-12-01.2
+Supplement Label Check 0.1.0 | Ruleset revision 2026-12-01.3
 
 Cue found: 9 | Cue not found: 0 | Manual review: 13
 
@@ -86,7 +86,7 @@ First cue match at line 3
 
 Look for a count or a weight or volume declaration for the immediate container.
 
-The earliest qualifying positive whole-container declaration is shown. A standalone quantity needs evidence of front-panel context. A named net declaration is detectable on any panel. Verify placement and any paired measurements on the package.
+The earliest qualifying positive whole-container declaration is shown. A standalone quantity needs evidence of front-panel context. A named net declaration is detectable on any panel. Unclear or conflicting paired measurements need review. Verify placement and quantities on the package.
 
 First cue match at line 2
 
@@ -334,7 +334,7 @@ The automated amended-regime cues do not implement a separate former-rules check
 
 Look for labelled use or purpose text, or a common English or French benefit phrase.
 
-The licence establishes permitted claims. Valid wording may appear elsewhere on the label.
+Warning and navigation text alone do not supply an indication cue. The licence establishes permitted claims. Valid wording may appear elsewhere on the label.
 
 First cue match at line 13
 

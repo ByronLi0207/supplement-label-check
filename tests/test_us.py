@@ -62,6 +62,9 @@ def test_directions_and_empty_headings_do_not_supply_quantities():
         ("Net 32 fl oz (1 qt)", "US-NET-QUANTITY"),
         ("6 oz Net wt. (170 g)", "US-NET-QUANTITY"),
         ("Front Panel:\n120 mL (4 fl oz)", "US-NET-QUANTITY"),
+        ("Front Panel:\n120 mL\n/ 4 fl oz", "US-NET-QUANTITY"),
+        ("Net Contents: 120 mL /\n4 fl oz", "US-NET-QUANTITY"),
+        ("Net Wt. 100 g (5 g each)", "US-NET-QUANTITY"),
         ("60 capsules per bottle", "US-NET-QUANTITY"),
         ("Net Contents: 20 capsules per box", "US-NET-QUANTITY"),
         ("Net Contents: 2 packets (10 g each)", "US-NET-QUANTITY"),
@@ -134,6 +137,8 @@ def test_marketing_sentence_is_not_a_supplement_facts_heading():
         "Ask a doctor before taking this dietary supplement.",
         "Directions:\nAdults should take this supplement.",
         "Directions:\nNever take a dietary supplement.",
+        "Not A Dietary Supplement",
+        "Fable Ridge is not a dietary supplement.",
         "Back Panel:\nA dietary supplement",
         "Left Panel:\nA dietary supplement",
         "Right Panel:\nA dietary supplement",
@@ -141,6 +146,13 @@ def test_marketing_sentence_is_not_a_supplement_facts_heading():
 )
 def test_usage_statements_are_not_identity_cues(text):
     assert statuses(text)["US-IDENTITY"] == "missing"
+
+
+def test_long_indentation_keeps_identity_rejection_and_line_evidence():
+    text = f"{' ' * 32768}No identity here.\n{' ' * 32768}Vitamin C Supplement"
+    finding = next(finding for finding in evaluate(text, RULES) if finding.rule.id == "US-IDENTITY")
+    assert finding.status == "present"
+    assert finding.line_ranges == ((2, 2),)
 
 
 @pytest.mark.parametrize("heading", ["Directions:", "Suggested Use", "Recommended dosage:", "Warning:"])
@@ -324,6 +336,41 @@ def test_first_facts_section_cannot_borrow_from_a_second_section():
     assert results["US-AMOUNT-HEADING"] == "missing"
 
 
+def test_facts_prose_does_not_close_the_first_section():
+    text = "Supplement Facts\nSupplement Facts are printed below\nServing Size 2 Capsules\nAmount Per Serving"
+    results = statuses(text)
+    assert results["US-SERVING-SIZE"] == results["US-AMOUNT-HEADING"] == "present"
+
+
+@pytest.mark.parametrize(
+    "first,second,expected",
+    [
+        ("2 capsules", "6 capsules", "review"),
+        ("1 capsule", "1 tablet", "review"),
+        ("2 tsp.", "10 mL", "present"),
+        ("2 capsules", "2 capsules", "present"),
+        ("5 mL", "10 mL", "review"),
+        ("1/2 tablet", "0.5 tablets", "present"),
+        ("1 capsule (500 mg)", "1 capsule (1 g)", "review"),
+        ("1 capsule (500 mg)", "0.5 grams", "present"),
+        ("0.5 grams", "1 capsule (500 mg)", "present"),
+        ("1 capsule (500 mg)", "2 capsules (500 mg)", "review"),
+    ],
+)
+def test_duplicate_serving_sizes_compare_within_first_section(first, second, expected):
+    text = f"Supplement Facts\nServing Size {first}\nServing Size {second}\n[Back Panel]\nServing Size 12 Capsules"
+    finding = next(finding for finding in evaluate(text, RULES) if finding.rule.id == "US-SERVING-SIZE")
+    assert finding.status == expected
+    assert finding.line_ranges == (((2, 2), (3, 3)) if expected == "review" else ((2, 2),))
+
+
+def test_duplicate_serving_sizes_check_conflict_between_later_units():
+    text = "Supplement Facts\nServing Size 1000 mg\nServing Size 0.96 g\nServing Size 0.00103 kg"
+    finding = next(finding for finding in evaluate(text, RULES) if finding.rule.id == "US-SERVING-SIZE")
+    assert finding.status == "review"
+    assert finding.line_ranges == ((3, 3), (4, 4))
+
+
 def test_standalone_nutrition_rows_do_not_supply_facts_cues():
     results = statuses("Serving Size 2 Capsules\nAmount Per Serving")
     assert results["US-SERVING-SIZE"] == results["US-AMOUNT-HEADING"] == "missing"
@@ -434,13 +481,31 @@ def test_conflicting_serving_equivalents_need_review(wording):
 @pytest.mark.parametrize(
     "wording",
     [
-        "0 capsules", "1/0 fl oz", "0 g (0 oz)", "Net: 0 g (0 oz)", "Net: 10 g (0 oz)", "120 mL (1/0 fl oz)",
-        "Net Wt. 10 g\n(-2 oz)", "Net Wt. 10 g\n(−2 oz)", "Net Wt. 10 g\n(0 oz)",
-        "Net Wt. 10 g\n(2.1.2 oz)", "Net Wt. 10 g\n(two oz)", "60 capsules\n(-1 g)",
+        "0 capsules", "1/0 fl oz", "0 g (0 oz)", "Net: 0 g (0 oz)", "Net Wt. −10 g", "Net Wt. 1/0 g",
     ],
 )
 def test_invalid_declared_measures_do_not_supply_a_net_cue(wording):
     assert statuses(f"Front Panel:\n{wording}")["US-NET-QUANTITY"] == "missing"
+
+
+@pytest.mark.parametrize(
+    "wording",
+    [
+        "100 mL (20 fl oz)", "100 mL\n(20 fl oz)", "100 mL\n/ 20 fl oz",
+        "Net Contents: 100 mL (20 fl oz)", "Net Contents: 100 mL /\n20 fl oz",
+        "Net Wt. 100 g (0.5 oz)", "4 fl oz (12 mL)",
+        "Net Contents: 100 mL (28 g)", "Net Wt. 100 g\n/ 50 mL",
+        "Net: 10 g (0 oz)", "120 mL (1/0 fl oz)", "Net Wt. 10 g\n(-2 oz)",
+        "Net Wt. 10 g\n(−2 oz)", "Net Wt. 10 g\n(0 oz)", "Net Wt. 10 g\n(2.1.2 oz)",
+        "Net Wt. 10 g\n(two oz)", "60 capsules\n(-1 g)", "Net Wt. 10 g\n/ -2 oz",
+        "Net Wt. 10 g\n/ 2.1.2 oz", "Net Wt. 10 g\n/ 0 oz",
+    ],
+)
+def test_conflicting_net_equivalents_keep_complete_review_evidence(wording):
+    text = f"Front Panel:\n{wording}"
+    finding = next(finding for finding in evaluate(text, RULES) if finding.rule.id == "US-NET-QUANTITY")
+    assert finding.status == "review"
+    assert finding.line_ranges == ((2, text.count("\n") + 1),)
 
 
 @pytest.mark.parametrize(

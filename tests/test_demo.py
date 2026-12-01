@@ -10,6 +10,7 @@ from pypdf.generic import FloatObject, NameObject
 
 
 DEMO = Path(__file__).resolve().parents[1] / "examples" / "run_demo.py"
+ALL_CASES = ("--include-bilingual", "--include-ambiguous")
 
 
 def run_demo(destination, *flags):
@@ -43,32 +44,52 @@ def test_demo_can_explicitly_regenerate_existing_reports(tmp_path):
     assert len(list(tmp_path.glob("*.md"))) == len(list(tmp_path.glob("*.pdf"))) == 4
 
 
-def test_demo_can_include_the_generated_bilingual_label(tmp_path):
-    run = run_demo(tmp_path, "--include-bilingual")
+@pytest.mark.parametrize(("flags", "extras"), [
+    (("--include-bilingual",), ("ca-bilingual",)),
+    (("--include-ambiguous",), ("us-ambiguous",)),
+    (ALL_CASES, ("ca-bilingual", "us-ambiguous")),
+])
+def test_demo_can_include_either_or_both_optional_pairs(tmp_path, flags, extras):
+    run = run_demo(tmp_path, *flags)
 
     assert run.returncode == 0, run.stderr
-    assert "Wrote 5 report pairs" in run.stdout
-    assert (tmp_path / "ca-bilingual.md").is_file()
-    assert (tmp_path / "ca-bilingual.pdf").read_bytes().startswith(b"%PDF-")
-    assert len(list(tmp_path.iterdir())) == 10
+    size = 4 + len(extras)
+    assert f"Wrote {size} report pairs" in run.stdout
+    assert len(list(tmp_path.iterdir())) == 2 * size
+    for name in extras:
+        assert (tmp_path / f"{name}.md").is_file()
+        assert (tmp_path / f"{name}.pdf").read_bytes().startswith(b"%PDF-")
+
+
+def test_ambiguous_fixture_cites_the_conflicting_serving_size(tmp_path):
+    run = run_demo(tmp_path, "--include-ambiguous")
+    assert run.returncode == 0, run.stderr
+
+    report = (tmp_path / "us-ambiguous.md").read_text(encoding="utf-8")
+    serving = report.split("### US-SERVING-SIZE | Serving size", 1)[1].split("\n### ", 1)[0]
+    assert "Ambiguous cues: 1 | Routine checks: 11" in report
+    assert "**Manual review**" in serving
+    assert "Evidence for manual review at line 6" in serving
+    assert "21 CFR 101.36(b)(1)(i)" in serving
 
 
 @pytest.mark.parametrize("suffix", ["md", "pdf"])
-def test_demo_check_detects_a_changed_bilingual_report(tmp_path, suffix):
+@pytest.mark.parametrize("name", ["ca-bilingual", "us-ambiguous"])
+def test_demo_check_detects_a_changed_optional_report(tmp_path, suffix, name):
     copy = tmp_path / "examples"
     shutil.copytree(DEMO.parent, copy)
     reports = copy / "reports"
-    generated = run_demo(reports, "--include-bilingual", "--overwrite")
+    generated = run_demo(reports, *ALL_CASES, "--overwrite")
     assert generated.returncode == 0, generated.stderr
 
-    name = f"ca-bilingual.{suffix}"
-    shutil.copyfile(reports / f"us-gaps.{suffix}", reports / name)
+    filename = f"{name}.{suffix}"
+    shutil.copyfile(reports / f"us-gaps.{suffix}", reports / filename)
     run = subprocess.run(
         [sys.executable, str(copy / DEMO.name), "--check"], capture_output=True, text=True,
     )
 
     assert run.returncode == 1
-    assert f"Regenerate {name}" in run.stderr
+    assert f"Regenerate {filename}" in run.stderr
 
 
 @pytest.mark.parametrize(("change", "error"), [
@@ -79,7 +100,7 @@ def test_demo_check_detects_changed_pdf_navigation(tmp_path, change, error):
     copy = tmp_path / "examples"
     shutil.copytree(DEMO.parent, copy)
     reports = copy / "reports"
-    generated = run_demo(reports, "--include-bilingual", "--overwrite")
+    generated = run_demo(reports, *ALL_CASES, "--overwrite")
     assert generated.returncode == 0, generated.stderr
 
     source = reports / "ca-complete.pdf"

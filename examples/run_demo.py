@@ -23,6 +23,7 @@ CASES = (
     ("us", "us-gaps"),
 )
 BILINGUAL_CASE = ("ca", "ca-bilingual")
+AMBIGUOUS_CASE = ("us", "us-ambiguous")
 FINDING_HEADING = re.compile(r"^([A-Z]{2}-[A-Z0-9-]+) \| ")
 INDEX_LINK = re.compile(r"\]\(#rule-([a-z0-9-]+)\)")
 
@@ -117,13 +118,20 @@ def main():
     parser.add_argument(
         "--include-bilingual", action="store_true", help="also generate the bilingual Canadian report pair",
     )
+    parser.add_argument(
+        "--include-ambiguous", action="store_true", help="also generate the ambiguous US serving-size report pair",
+    )
     parser.add_argument("--overwrite", action="store_true", help="allow replacement of existing demo reports")
     args = parser.parse_args()
     if args.check and args.overwrite:
         parser.error("--overwrite cannot be used with --check")
 
     destination = HERE / "reports" if args.check else args.output_dir
-    cases = CASES + (BILINGUAL_CASE,) if args.check or args.include_bilingual else CASES
+    cases = CASES
+    if args.check or args.include_bilingual:
+        cases += (BILINGUAL_CASE,)
+    if args.check or args.include_ambiguous:
+        cases += (AMBIGUOUS_CASE,)
     if not args.check:
         destination.mkdir(parents=True, exist_ok=True)
         for _, name in cases:
@@ -162,6 +170,7 @@ def main():
     if args.check:
         print("All 4 example report pairs match.")
         print("Bilingual Canadian report pair matches.")
+        print("Ambiguous US report pair matches.")
         print("PDF link rectangles and named finding destinations match.")
         if not _preview_matches(destination):
             parser.exit(1, "Refresh the US gap preview with python examples/render_preview.py.\n")

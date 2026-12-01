@@ -330,10 +330,10 @@ def test_net_amount_rejects_per_dose_and_per_serving_declarations(text):
 
 @pytest.mark.parametrize(
     "text",
-    ["Net quantity: 0 capsules", "Front panel:\n0,00 mL", "Net volume: 120 mL (0 fl oz)",
+    ["Net quantity: 0 capsules", "Front panel:\n0,00 mL",
      "Net volume: 0 mL (4 fl oz)", "Net volume: 0 mL / 0 fl oz"],
 )
-def test_net_amount_requires_each_quantity_to_be_positive(text):
+def test_net_amount_requires_primary_quantity_to_be_positive(text):
     assert statuses(text)["CA-03"] == "missing"
 
 
@@ -355,19 +355,59 @@ def test_net_amount_uses_complete_quantity_and_preserves_evidence(text, expected
 
 
 @pytest.mark.parametrize(
-    "text",
-    ["Front panel:\n120 mL\n(0 fl oz)", "Net volume: 120 mL\n(-4 fl oz)",
-     "Net volume: 120 mL\n(\u22124 fl oz)", "Net volume: 120 mL\n(0 fl oz",
-     "Net volume: 120 mL\n(1/0 fl oz)"],
+    "text,lines",
+    [
+        ("Net volume: 120 mL (0 fl oz)", ((1, 1),)),
+        ("Front panel:\n120 mL\n(0 fl oz)", ((2, 3),)),
+        ("Net volume: 120 mL\n(-4 fl oz)", ((1, 2),)),
+        ("Net volume: 120 mL\n(\u22124 fl oz)", ((1, 2),)),
+        ("Net volume: 120 mL\n(0 fl oz", ((1, 2),)),
+        ("Net volume: 120 mL\n(1/0 fl oz)", ((1, 2),)),
+    ],
 )
-def test_invalid_wrapped_net_equivalents_cannot_leave_a_positive_prefix(text):
-    assert statuses(text)["CA-03"] == "missing"
+def test_invalid_net_equivalents_need_review_with_their_primary_quantity(text, lines):
+    finding = next(finding for finding in evaluate(text, RULES) if finding.rule.id == "CA-03")
+    assert (finding.status, finding.line_ranges) == ("review", lines)
 
 
 def test_valid_wrapped_net_equivalent_preserves_the_complete_evidence_range():
     text = "Face avant / Front panel:\n120 mL\n(4 fl oz)"
     finding = next(finding for finding in evaluate(text, RULES) if finding.rule.id == "CA-03")
     assert (finding.status, finding.line_ranges) == ("present", ((2, 3),))
+
+
+@pytest.mark.parametrize(
+    "text,expected,lines",
+    [
+        ("Net volume: 100 mL (20 fl oz)", "review", ((1, 1),)),
+        ("Front panel:\n100 mL\n(20 fl oz)", "review", ((2, 3),)),
+        ("Net volume: 100 mL\n/ 20 fl oz", "review", ((1, 2),)),
+        ("Net volume: 100 mL /\n20 fl oz", "review", ((1, 2),)),
+        ("Net volume: 100 mL (\n20 fl oz)", "review", ((1, 2),)),
+        ("Net weight: 1 g (500 mg)", "review", ((1, 1),)),
+        ("Net amount: 100 mL (100 g)", "review", ((1, 1),)),
+        ("Net amount: 60 capsules / 30 g\u00e9lules", "review", ((1, 1),)),
+        ("Net amount: 60 capsules / 60 g\u00e9lules", "present", ((1, 1),)),
+        ("Net amount: 60 tablets / comprim\u00e9s", "present", ((1, 1),)),
+        ("Net amount: 60 tablets / capsules", "review", ((1, 1),)),
+        ("Net volume: 100 mL\n(20 fl oz", "review", ((1, 2),)),
+        ("Net volume: 100 mL\n(20 fl oz\n)", "review", ((1, 3),)),
+        ("Net volume: 100 mL\n/ 20 unknown units", "review", ((1, 2),)),
+        ("Net volume: 100 mL\n/ 20", "review", ((1, 2),)),
+        ("Net volume: 100 mL\n/", "review", ((1, 2),)),
+        ("Net volume: 100 mL (", "review", ((1, 1),)),
+        ("Volume net : 100 mL\n/ 3,5 oz liq", "present", ((1, 2),)),
+        ("Volume net : 100 millilitres (3,5 onces fluides)", "present", ((1, 1),)),
+        ("Net volume:\n120 mL\n/ 4 fl oz", "present", ((1, 3),)),
+        ("Net volume: 120 mL / bottle", "present", ((1, 1),)),
+        ("Front panel:\n100 mL\n/ 0 fl oz", "review", ((2, 3),)),
+        ("Front panel:\n120 mL\n/ 4 fl oz per serving", "missing", ()),
+        ("Front panel:\n100 mL (20 fl oz)\nBack panel:\nNet volume: 100 mL", "review", ((2, 2),)),
+    ],
+)
+def test_net_amount_assesses_both_measurements_with_complete_evidence(text, expected, lines):
+    finding = next(finding for finding in evaluate(text, RULES) if finding.rule.id == "CA-03")
+    assert (finding.status, finding.line_ranges) == (expected, lines)
 
 
 @pytest.mark.parametrize(
@@ -600,6 +640,50 @@ def test_directions_stop_at_panel_or_package_counts(text):
 )
 def test_common_bilingual_use_headings(heading):
     assert statuses(f"{heading}: Maintenance of good health.")["CA-22"] == "present"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Recommended use: Do not use if pregnant.",
+        "Recommended use: Do not use in pregnancy or during breastfeeding.",
+        "Uses: None. Do not use if pregnant.",
+        "Uses: Warnings: Keep out of reach of children.",
+        "Uses: Consult a health care practitioner before use if pregnant.",
+        "Uses: See back panel for use.",
+        "Uses: - Please see the package insert.",
+        "Uses: For adults only.",
+        "Uses: Children should not use this product.",
+        "Purpose: No recommended use.",
+        "Uses: This product is not intended to diagnose any disease.",
+        "Uses: Helps no one.",
+        "Supports nothing.",
+        "Uses:\nSee the back panel.\nUse only as directed.",
+        "Recommended use / Utilisation recommand\u00e9e: Voir le panneau arri\u00e8re.",
+        "Utilisation recommand\u00e9e : Ne pas utiliser pendant la grossesse.",
+        "Utilisation recommand\u00e9e : Les enfants ne doivent pas utiliser ce produit.",
+        "Usages : Ce produit n\u2019est pas destin\u00e9 \u00e0 traiter une maladie.",
+        "Usages : Aucune utilisation recommand\u00e9e.",
+    ],
+)
+def test_use_cue_requires_indication_beyond_warning_or_navigation(text):
+    assert statuses(text)["CA-22"] == "missing"
+
+
+@pytest.mark.parametrize(
+    "text,lines",
+    [
+        ("Uses: Helps maintain good health. Do not use if pregnant.", ((1, 1),)),
+        ("Uses: Do not use if pregnant. Helps maintain good health.", ((1, 1),)),
+        ("Uses: Warning: Keep out of reach of children. Helps maintain good health.", ((1, 1),)),
+        ("Uses:\nDo not use if pregnant.\nHelps maintain good health.", ((1, 3),)),
+        ("Uses: For relief of occasional discomfort; do not use if pregnant.", ((1, 1),)),
+        ("Usage recommand\u00e9 : Ne pas utiliser pendant la grossesse. Aide \u00e0 maintenir la sant\u00e9.", ((1, 1),)),
+    ],
+)
+def test_genuine_use_remains_a_cue_when_a_warning_is_also_listed(text, lines):
+    finding = next(finding for finding in evaluate(text, RULES) if finding.rule.id == "CA-22")
+    assert (finding.status, finding.line_ranges) == ("present", lines)
 
 
 def test_homeopathic_product_number_is_a_cue_only():

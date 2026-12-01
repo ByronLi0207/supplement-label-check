@@ -6,7 +6,7 @@ Self-checking aid only. This report provides no legal or regulatory advice. Have
 
 Comparison basis: selected federal requirements for a typical retail package. Review product-specific rules, any exemptions and the artwork before interpreting text gaps.
 
-Supplement Label Check 0.1.0 | Ruleset revision 2026-12-01.2
+Supplement Label Check 0.1.0 | Ruleset revision 2026-12-01.3
 
 Cue found: 6 | Cue not found: 0 | Manual review: 11
 
@@ -98,7 +98,7 @@ First cue match at line 5
 
 Look for a Serving Size declaration that gives a quantity and a unit suited to the dosage form.
 
-The checker screens the first recognizable Supplement Facts section. Compare the amount against directions per eating occasion. Verify placement and whether any abbreviation is permitted for the specific package.
+The checker screens the first recognizable Supplement Facts section. For supported cross-unit comparisons, it flags differences greater than 5% of the larger converted amount as a screening heuristic. Compare against the directions per eating occasion, and verify placement and permitted abbreviations.
 
 First cue match at line 6
 
