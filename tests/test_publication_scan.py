@@ -68,3 +68,57 @@ def test_scan_explains_unsupported_binary_content(tmp_path):
     assert run.returncode == 1
     assert "unhandled.bin" in run.stdout and "unsupported file content" in run.stdout.lower()
     assert "Traceback" not in run.stderr
+
+
+def test_scan_checks_index_blob_while_working_tree_is_clean(tmp_path):
+    git(tmp_path, "init", "-q")
+    token = "xoxb-" + "12345678-" + "A" * 28
+    staging = tmp_path / "staging.txt"
+    staging.write_text(token, encoding="utf-8")
+    git(tmp_path, "add", "staging.txt")
+    staging.write_text("Safe working copy.", encoding="utf-8")
+
+    run = run_scan(tmp_path)
+
+    assert run.returncode == 1
+    assert "Index staging.txt:" in run.stdout and "1 privacy patterns" in run.stdout
+    assert "Working tree staging.txt:" not in run.stdout
+    assert token not in run.stdout
+
+
+def test_publication_scan_allows_reserved_contact_examples(tmp_path):
+    git(tmp_path, "init", "-q")
+    contacts = tmp_path / "contacts.txt"
+    contacts.write_text(
+        "Email: reviewer@sample.example\n"
+        "Email: noreply@example.com\n"
+        "Mobile: (202) 555-0188\n"
+        "Personal phone: +44 20 7946 0123\n"
+        "Home address: {{ADDRESS}}\n",
+        encoding="utf-8",
+    )
+
+    run = run_scan(tmp_path)
+
+    assert run.returncode == 0, run.stdout + run.stderr
+
+
+def test_publication_scan_detects_contact_fields_and_additional_paths(tmp_path):
+    git(tmp_path, "init", "-q")
+    contacts = tmp_path / "notes.txt"
+    private_email = "reviewer@" + "sample.private-contact.invalid-extra"
+    private_phone = "(202) " + "555-" + "0200"
+    private_address = "123 " + "Synthetic Road"
+    local_path = "/" + "private/var/folders" + "/synthetic/file"
+    contacts.write_text(
+        f"Email: {private_email}\nPersonal phone: {private_phone}\n"
+        f"Home address: {private_address}\nSaved at {local_path}\n",
+        encoding="utf-8",
+    )
+
+    run = run_scan(tmp_path)
+
+    assert run.returncode == 1
+    assert "Working tree notes.txt:" in run.stdout and "4 privacy patterns" in run.stdout
+    for value in (private_email, private_phone, private_address, local_path):
+        assert value not in run.stdout

@@ -1,4 +1,4 @@
-"""Check publication patterns in the working tree, reachable blobs, and Git metadata."""
+"""Check publication patterns in working files, index blobs, and reachable history."""
 
 from dataclasses import dataclass
 from io import BytesIO
@@ -20,11 +20,56 @@ CJK = re.compile(
     "\U00020000-\U0002fa1f\U00030000-\U0003347f]"
 )
 PRIVACY = re.compile(
-    r"(?:/Users/|/home/|\b[A-Za-z]:[\\/]+Users[\\/]+)[\w.-]+"
+    r"(?i:(?:/Users/|/home/|/root/|/Volumes/|/(?:private/)?var/folders/|"
+    r"\b[A-Za-z]:[\\/]+(?:Users|Documents and Settings)[\\/]+|"
+    r"\\{2}[\w.-]+\\+Users\\+)[\w.-]+)"
     r"|\b(?:gh[pousr]_[A-Za-z0-9]{24,}|github_pat_[A-Za-z0-9_]{30,})\b"
     r"|\b(?:AKIA|ASIA)[A-Z0-9]{16}\b"
+    r"|\bAIza[A-Za-z0-9_-]{35}\b"
+    r"|\bxox[aboprs]-[0-9]{8,}-[A-Za-z0-9-]{16,}\b"
+    r"|\bsk-(?:proj-|svcacct-)[A-Za-z0-9_-]{24,}\b"
     r"|-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----"
 )
+DOMAIN_LABEL = r"[A-Z0-9](?:[A-Z0-9-]*[A-Z0-9])?"
+EMAIL = re.compile(
+    rf"(?<![\w@])[A-Z0-9.!#$%&'*+/=?^_{{}}~-]+@(?P<domain>{DOMAIN_LABEL}(?:\.{DOMAIN_LABEL})+)"
+    r"(?![A-Z0-9-])",
+    re.IGNORECASE,
+)
+EXAMPLE_DOMAINS = ("example", "example.com", "example.net", "example.org", "invalid", "localhost", "test")
+PRIVATE_PHONE = re.compile(
+    r"^[ \t]*(?:(?:personal|private|home)[ \t]+(?:phone|telephone|mobile|cell)|mobile|cell)"
+    r"(?:[ \t]+(?:number|no\.?))?[ \t]*:[ \t]*(?P<number>\+?\(?[0-9][0-9 .()+-]{6,}[0-9])",
+    re.IGNORECASE | re.MULTILINE,
+)
+PRIVATE_ADDRESS = re.compile(
+    r"^[ \t]*(?:personal|private|home)[ \t]+(?:mailing[ \t]+)?address[ \t]*:[ \t]*[0-9]+[ \t]+\w+",
+    re.IGNORECASE | re.MULTILINE,
+)
+
+
+def _reserved_email(domain):
+    domain = domain.lower()
+    return any(domain == allowed or domain.endswith("." + allowed) for allowed in EXAMPLE_DOMAINS)
+
+
+def _reserved_phone(number):
+    digits = re.sub(r"[^0-9]", "", number)
+    if len(digits) == 11 and digits.startswith("1"):
+        digits = digits[1:]
+    return (
+        re.fullmatch(r"[2-9][0-9]{2}55501[0-9]{2}", digits) is not None
+        or re.fullmatch(r"(?:0|44)2079460[0-9]{3}", digits) is not None
+    )
+
+
+def _privacy_hits(text):
+    return (
+        len(PRIVACY.findall(text))
+        + sum(not _reserved_email(match["domain"]) for match in EMAIL.finditer(text))
+        + sum(not _reserved_phone(match["number"]) for match in PRIVATE_PHONE.finditer(text))
+        + len(PRIVATE_ADDRESS.findall(text))
+    )
 
 
 def _file_text(contents, *, is_pdf):
@@ -55,7 +100,8 @@ class Scan:
 
     def check(self, name, contents, *, is_symlink=False):
         self.files += 1
-        safe_name = "[redacted path]" if PRIVACY.search(name) else name
+        name_privacy = _privacy_hits(name)
+        safe_name = "[redacted path]" if name_privacy else name
         try:
             is_pdf = name.lower().endswith(".pdf") and not is_symlink
             text = _file_text(contents, is_pdf=is_pdf)
@@ -64,7 +110,7 @@ class Scan:
             self.unreadable += 1
             text = ""
         cjk = len(CJK.findall(name)) + len(CJK.findall(text))
-        privacy = len(PRIVACY.findall(name)) + len(PRIVACY.findall(text))
+        privacy = name_privacy + _privacy_hits(text)
         self.cjk += cjk
         self.privacy += privacy
         if cjk or privacy:
@@ -91,6 +137,18 @@ def _scan_working_tree():
     return scan
 
 
+def _scan_index():
+    scan = Scan("Index")
+    for entry in _git("ls-files", "--stage", "-z").decode("utf-8").split("\0"):
+        if not entry:
+            continue
+        metadata, name = entry.split("\t", 1)
+        mode, blob, _stage = metadata.split()
+        if mode != "160000":
+            scan.check(name, _git("cat-file", "blob", blob), is_symlink=mode == "120000")
+    return scan
+
+
 def _scan_history():
     scan = Scan("History")
     scanned = set()
@@ -110,21 +168,23 @@ def _scan_history():
 
 def main():
     working = _scan_working_tree()
+    index = _scan_index()
     history = _scan_history()
     metadata = _git("log", "--all", "--format=%an%n%ae%n%cn%n%ce%n%B").decode("utf-8")
     metadata_cjk = len(CJK.findall(metadata))
-    metadata_privacy = len(PRIVACY.findall(metadata))
-    unreadable = working.unreadable + history.unreadable
+    metadata_privacy = _privacy_hits(metadata)
+    unreadable = working.unreadable + index.unreadable + history.unreadable
     print(
-        f"CJK characters: {working.cjk} across {working.files} working files, "
+        f"CJK characters: {working.cjk} across {working.files} working files, {index.cjk} across {index.files} index blobs, "
         f"{history.cjk} across {history.files} reachable file versions, {metadata_cjk} in commit metadata"
     )
     print(
-        f"Privacy patterns: {working.privacy} in working files, {history.privacy} in reachable file versions, "
+        f"Privacy patterns: {working.privacy} in working files, {index.privacy} in index blobs, "
+        f"{history.privacy} in reachable file versions, "
         f"{metadata_privacy} in commit metadata. Unsupported file versions: {unreadable}."
     )
-    total = working.cjk + history.cjk + metadata_cjk + working.privacy + history.privacy + metadata_privacy
-    return int(bool(total or unreadable))
+    matches = sum(scan.cjk + scan.privacy for scan in (working, index, history))
+    return int(bool(matches or metadata_cjk or metadata_privacy or unreadable))
 
 
 if __name__ == "__main__":
