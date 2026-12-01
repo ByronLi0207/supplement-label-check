@@ -52,6 +52,19 @@ _COUNT_UNIT = (
 )
 _WEIGHT_OR_VOLUME = r"(?:kg|g|mg|mcg|[µμ]g|l|ml|cl|fl\.?[ \t]*oz|oz[ \t]+liq|oz|lb)"
 _NUMBER = r"[0-9]+(?:[.,][0-9]+)?"
+_DECIMAL = rf"(?:{_NUMBER}|[.,][0-9]+)"
+_QUANTITY_SIGNS = r"+\-−‐‑–—±＋﹢﹣－"
+_QUANTITY_SPACE = r"[ \t]*(?:\n[ \t]*)?"
+_QUANTITY_SIGN = rf"(?:[{_QUANTITY_SIGNS}]{_QUANTITY_SPACE})*"
+_FRACTION = (
+    rf"(?:[0-9]+[ \t]+)?{_DECIMAL}"
+    rf"(?:{_QUANTITY_SPACE}[/⁄]{_QUANTITY_SPACE}{_QUANTITY_SIGN}{_DECIMAL})+"
+)
+_VULGAR_FRACTION = r"(?:[0-9]+[ \t]*)?[¼½¾⅐-⅞↉]"
+_QUANTITY_TOKEN = (
+    rf"(?<![\w.,/⁄{_QUANTITY_SIGNS}])"
+    rf"(?P<quantity>{_QUANTITY_SIGN}(?:{_FRACTION}|{_VULGAR_FRACTION}|{_DECIMAL}))"
+)
 _DOSE_UNIT = rf"(?:{_COUNT_UNIT}|{_WEIGHT_OR_VOLUME}|tsp|tbsp|teaspoons?|tablespoons?|cuill[èe]res?)"
 _AMOUNT_UNIT = rf"(?:{_WEIGHT_OR_VOLUME}|i\.?u\.?|u\.?i\.?|cfu|ufc|%)"
 _EXPIRY_HEADING = (
@@ -82,6 +95,7 @@ _NON_MEDICINAL = (
     r"non[- \t]medicinal[ \t]+ingredients?",
     r"ingr[ée]dients?[ \t]+non[- \t]m[ée]dicin(?:al|aux)",
 )
+_OTHER_INGREDIENTS = (r"other[ \t]+ingredients?", r"autres[ \t]+ingr[ée]dients?")
 _USES = (
     r"use(?:s|\(s\))?|purpose|(?:recommended|suggested)[ \t]+uses?(?:[ \t]+or[ \t]+purpose)?",
     r"usages?(?:[ \t]+recommand[ée]s?)?|emplois?[ \t]+recommand[ée]s?|"
@@ -150,7 +164,7 @@ _NON_FRONT_HEADING = _panel_heading(_NON_FRONT_PANEL)
 _CONTACT_HEADING = _bilingual_heading(_CONTACT)
 _USES_BOUNDARY = rf"{_bilingual_heading(_USES)}(?=[ \t]*(?:\([^\n)]*\)[ \t]*)?(?:[:/|–—-]|$))"
 _BODY_HEADING = (
-    rf"(?:{_section_items(_MEDICINAL, _NON_MEDICINAL, _DIRECTIONS, _STORAGE)}|{_USES_BOUNDARY}|"
+    rf"(?:{_section_items(_MEDICINAL, _NON_MEDICINAL, _OTHER_INGREDIENTS, _DIRECTIONS, _STORAGE)}|{_USES_BOUNDARY}|"
     rf"{_CONTACT_HEADING}|{_RISK}|"
     r"other[ \t]+information|autres[ \t]+renseignements|product[ \t]+facts|info[- ]produit|"
     r"drug[ \t]+facts|info[- ]m[ée]dicament)"
@@ -192,11 +206,11 @@ _LOT_DECLARATION = re.compile(
     _FLAGS,
 )
 _PACKAGE_QUALIFIER = rf"[ \t]*(?:\n[ \t]*)?{_PACKAGE_REFERENCE}"
-_DOSE_VALUE = (
-    rf"\b{_NUMBER}[ \t]*(?:\n[ \t]*(?!{_NEXT_HEADING}{_HEADING_END}))?{_DOSE_UNIT}\b"
-    rf"(?!{_PACKAGE_QUALIFIER})"
+_QUANTITY_UNIT_GAP = rf"[ \t]*(?:\n[ \t]*(?!{_NEXT_HEADING}{_HEADING_END}))?"
+_DOSE_AMOUNT = re.compile(
+    rf"{_QUANTITY_TOKEN}{_QUANTITY_UNIT_GAP}{_DOSE_UNIT}\b(?!{_PACKAGE_QUALIFIER})", _FLAGS
 )
-_DOSE_AMOUNT = re.compile(_DOSE_VALUE, _FLAGS)
+_INGREDIENT_AMOUNT = re.compile(rf"{_QUANTITY_TOKEN}{_QUANTITY_UNIT_GAP}{_AMOUNT_UNIT}(?!\w)", _FLAGS)
 _DOSE_NEGATION = re.compile(
     r"\b(?:do[ \t\n]+not|don['’]t|never|no[ \t\n]+more[ \t\n]+than|"
     r"(?:ne[ \t\n]+|n['’])(?:[^\W\d_]+[ \t\n]+){0,4}(?:pas|jamais)|"
@@ -263,18 +277,35 @@ def _section_prefix(heading: tuple[str, str]) -> str:
     return rf"^[ \t]*{_bilingual_heading(heading)}(?:[ \t]+\([^\n]*\))?[ \t]*"
 
 
-def _section_value(heading: tuple[str, str], value: str, *, wrapped: bool = False) -> str:
+def _section_value(heading: tuple[str, str], value: str) -> str:
     prefix = _section_prefix(heading)
-    if wrapped:
-        preceding_lines = rf"(?:{_SECTION_CONTENT}[^\n]+\n)*?"
-        return rf"{prefix}{_WRAPPED_START}{preceding_lines}{_SECTION_CONTENT}[^\n]*{value}"
     return rf"{prefix}(?::[ \t]*|\n)[ \t]*(?:\n[ \t]*)?{_SECTION_CONTENT}[^\n]*{value}"
 
 
-_DIRECTION_BLOCK = re.compile(
-    rf"{_section_prefix(_DIRECTIONS)}{_WRAPPED_START}(?P<body>(?:{_SECTION_CONTENT}[^\n]+(?:\n|$))+)",
-    _FLAGS,
-)
+def _wrapped_block(heading: tuple[str, str]) -> re.Pattern[str]:
+    return re.compile(
+        rf"{_section_prefix(heading)}{_WRAPPED_START}(?P<body>(?:{_SECTION_CONTENT}[^\n]+(?:\n|$))+)",
+        _FLAGS,
+    )
+
+
+_DIRECTION_BLOCK = _wrapped_block(_DIRECTIONS)
+_INGREDIENT_BLOCK = _wrapped_block(_MEDICINAL)
+
+
+def _validated_amounts(matches: Iterator[re.Match[str]]) -> Iterator[re.Match[str]]:
+    for amount in matches:
+        quantity = re.sub(r"[ \t\n]*([/⁄])[ \t\n]*", r"\1", amount["quantity"])
+        if is_positive_quantity(quantity):
+            yield amount
+
+
+def _ingredient_quantity_cue(text: str) -> tuple[str, tuple[Span, ...]]:
+    for block in _INGREDIENT_BLOCK.finditer(text):
+        amount = next(_validated_amounts(_INGREDIENT_AMOUNT.finditer(text, *block.span("body"))), None)
+        if amount is not None:
+            return "present", ((block.start(), amount.end()),)
+    return "missing", ()
 
 
 def _direction_cue(text: str) -> tuple[str, tuple[Span, ...]]:
@@ -282,7 +313,7 @@ def _direction_cue(text: str) -> tuple[str, tuple[Span, ...]]:
     for block in _DIRECTION_BLOCK.finditer(text):
         previous_end, body_end = block.span("body")
         negated = False
-        for amount in _DOSE_AMOUNT.finditer(text, previous_end, body_end):
+        for amount in _validated_amounts(_DOSE_AMOUNT.finditer(text, previous_end, body_end)):
             clauses = _CLAUSE_END.split(text[previous_end:amount.start()])
             negated = (negated and len(clauses) == 1) or bool(_DOSE_NEGATION.search(clauses[-1]))
             span = (block.start(), amount.end())
@@ -389,16 +420,16 @@ RULES = (
             _reg("93.1", "sections 93.1(7), 93.4(c) and 93.6(1)(c)"),
             _guide("a2.4", "section 2.4, Table 6.b"),
         ),
-        groups=((_section_value(_MEDICINAL, rf"\b{_NUMBER}[ \t]*{_AMOUNT_UNIT}(?!\w)", wrapped=True),),),
+        matcher=_ingredient_quantity_cue,
         context=(
-            "The search ends at the next recognized section or panel heading or a blank line. Review homeopathic "
-            "and other specialized dosage or potency declarations directly."
+            "The search looks for a positive quantity and ends at the next recognized section or panel heading "
+            "or a blank line. Review homeopathic and other specialized dosage or potency declarations directly."
         ),
     ),
     Rule(
         id="CA-07",
         title="Directions and dose amount",
-        detail="Look for a directions or dose block with a numeric amount and a dosage unit.",
+        detail="Look for a directions or dose block with a positive amount and a dosage unit.",
         sources=(
             _reg("93.1", "sections 93.1(14), 93.4(f) and 93.6(1)(f)"),
             _guide("a2.4", "section 2.4, Table 6.e"),

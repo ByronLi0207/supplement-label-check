@@ -2,7 +2,10 @@
 
 ## Unreleased
 
-- Share panel vocabulary and number validation across both markets. Close inherited cues at left and right panel markers and reject zero amounts, invalid fractions and wrapped per-dose qualifiers.
+- Validate complete positive quantities and fraction denominators in Canadian medicinal-ingredient and dose cues. End medicinal-ingredient evidence at ordinary English and French non-medicinal headings.
+- End US Supplement Facts at bracketed panel markers, reject package-level serving sizes and review conflicts about the same adverse-event contact.
+- Define a missing cue as a failed configured match, and show the US serving-size gap next to the sourced line 4 evidence in the README preview.
+- Share panel vocabulary and number validation across both markets. Close inherited cues at left and right panel markers. Validate net quantities and US serving and amount-heading counts, and reject wrapped per-dose qualifiers in net declarations.
 - Bound Canadian ingredient and use cues at risk headings. Review deferred lot information and negated doses, and tighten bilingual contact heading matching.
 - Match complete US amount headings and review clinician or agency contacts and advice-only wording.
 - Scan staged blobs and additional privacy patterns, with explicit allowances for reserved example email domains and phone numbers.

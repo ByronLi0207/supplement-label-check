@@ -20,7 +20,7 @@ Cue found: 0 | Cue not found: 9 | Manual review: 13
 - [CA-04 | Lot number](#rule-ca-04) **Cue not found.** Look for a lot designation and its associated code.
 - [CA-05 | Expiry date](#rule-ca-05) **Cue not found.** Look for expiry wording and a four-digit year with a recognizable month.
 - [CA-06 | Medicinal ingredient quantity](#rule-ca-06) **Cue not found.** Look for a medicinal-ingredient heading and a quantitative entry.
-- [CA-07 | Directions and dose amount](#rule-ca-07) **Cue not found.** Look for a directions or dose block with a numeric amount and a dosage unit.
+- [CA-07 | Directions and dose amount](#rule-ca-07) **Cue not found.** Look for a directions or dose block with a positive amount and a dosage unit.
 - [CA-08 | Non-medicinal ingredient list](#rule-ca-08) **Cue not found.** Look for a non-medicinal ingredient heading and some text under it.
 - [CA-09 | Contact details cue](#rule-ca-09) **Cue not found.** Look for a phone, email or website next to a Questions or contact heading.
 - [CA-22 | Recommended use text cue](#rule-ca-22) **Cue not found.** Look for labelled use or purpose text, or a common English or French benefit phrase.
@@ -50,7 +50,7 @@ Cue found: 0 | Cue not found: 9 | Manual review: 13
 ## Result guide
 
 - **Cue found**. Inspect the first cue matches in context.
-- **Cue not found**. Check the original label, alternate wording and applicability.
+- **Cue not found**. No configured cue fully matched. Check the artwork, wording and applicability.
 - **Manual review**. Resolve ambiguous cues and check the relevant artwork or records.
 
 ## Findings
@@ -131,7 +131,7 @@ Confirm the actual date, any full-month translations and the date printed on the
 
 Look for a medicinal-ingredient heading and a quantitative entry.
 
-The search ends at the next recognized section or panel heading or a blank line. Review homeopathic and other specialized dosage or potency declarations directly.
+The search looks for a positive quantity and ends at the next recognized section or panel heading or a blank line. Review homeopathic and other specialized dosage or potency declarations directly.
 
 - [Natural Health Products Regulations, sections 93.1(7), 93.4(c) and 93.6(1)(c)](https://laws-lois.justice.gc.ca/eng/regulations/SOR-2003-196/FullText.html#s-93.1) (accessed 2026-12-01)
 - [Health Canada labelling guidance, section 2.4, Table 6.b](https://www.canada.ca/en/health-canada/services/drugs-health-products/natural-non-prescription/legislation-guidelines/guidance-documents/labelling.html#a2.4) (accessed 2026-12-01)
@@ -142,7 +142,7 @@ The search ends at the next recognized section or panel heading or a blank line.
 
 **Cue not found**
 
-Look for a directions or dose block with a numeric amount and a dosage unit.
+Look for a directions or dose block with a positive amount and a dosage unit.
 
 The search stays within the directions block. A quantity found only in a negated instruction needs manual review. Verify the dose, frequency, target population and duration, if specified, against the licence.
 

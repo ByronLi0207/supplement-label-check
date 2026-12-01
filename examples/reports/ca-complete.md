@@ -38,7 +38,7 @@ Cue found: 9 | Cue not found: 0 | Manual review: 13
 ## Result guide
 
 - **Cue found**. Inspect the first cue matches in context.
-- **Cue not found**. Check the original label, alternate wording and applicability.
+- **Cue not found**. No configured cue fully matched. Check the artwork, wording and applicability.
 - **Manual review**. Resolve ambiguous cues and check the relevant artwork or records.
 
 ## Findings
@@ -127,7 +127,7 @@ First cue match at line 7
 
 Look for a medicinal-ingredient heading and a quantitative entry.
 
-The search ends at the next recognized section or panel heading or a blank line. Review homeopathic and other specialized dosage or potency declarations directly.
+The search looks for a positive quantity and ends at the next recognized section or panel heading or a blank line. Review homeopathic and other specialized dosage or potency declarations directly.
 
 First cue match at lines 10-11
 
@@ -140,7 +140,7 @@ First cue match at lines 10-11
 
 **Cue found**
 
-Look for a directions or dose block with a numeric amount and a dosage unit.
+Look for a directions or dose block with a positive amount and a dosage unit.
 
 The search stays within the directions block. A quantity found only in a negated instruction needs manual review. Verify the dose, frequency, target population and duration, if specified, against the licence.
 

@@ -36,7 +36,7 @@ Cue found: 6 | Cue not found: 0 | Manual review: 11
 ## Result guide
 
 - **Cue found**. Inspect the first cue matches in context.
-- **Cue not found**. Check the original label, alternate wording and applicability.
+- **Cue not found**. No configured cue fully matched. Check the artwork, wording and applicability.
 - **Manual review**. Resolve ambiguous cues and check the relevant artwork or records.
 
 ## Findings
