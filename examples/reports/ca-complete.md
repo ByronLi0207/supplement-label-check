@@ -15,7 +15,25 @@ Cue found: 9 | Cue not found: 0 | Manual review: 13
 
 ## Manual check index
 
-[CA-10 | Required English and French information](#rule-ca-10) · [CA-12 | Principal display panel and responsible party](#rule-ca-12) · [CA-13 | Specialized products and licensed claims](#rule-ca-13) · [CA-14 | All medicinal ingredients and source material](#rule-ca-14) · [CA-15 | Allergens, gluten and sulphites](#rule-ca-15) · [CA-16 | Aspartame and mercury declarations](#rule-ca-16) · [CA-17 | Recommended use, route, duration and storage](#rule-ca-17) · [CA-18 | Risk information](#rule-ca-18) · [CA-19 | Artwork, label locations and space flexibilities](#rule-ca-19) · [CA-20 | Security packaging and special container warnings](#rule-ca-20) · [CA-21 | Former-regime label content](#rule-ca-21)
+### Label and packaging
+
+- [CA-10 | Required English and French information](#rule-ca-10)
+- [CA-12 | Principal display panel and responsible party](#rule-ca-12)
+- [CA-19 | Artwork, label locations and space flexibilities](#rule-ca-19)
+- [CA-20 | Security packaging and special container warnings](#rule-ca-20)
+
+### Claims and records
+
+- [CA-13 | Specialized products and licensed claims](#rule-ca-13)
+- [CA-17 | Recommended use, route, duration and storage](#rule-ca-17)
+- [CA-18 | Risk information](#rule-ca-18)
+- [CA-21 | Former-regime label content](#rule-ca-21)
+
+### Product composition
+
+- [CA-14 | All medicinal ingredients and source material](#rule-ca-14)
+- [CA-15 | Allergens, gluten and sulphites](#rule-ca-15)
+- [CA-16 | Aspartame and mercury declarations](#rule-ca-16)
 
 ## Result guide
 
@@ -64,7 +82,7 @@ First cue match at line 3
 
 Look for a count or a weight or volume declaration for the immediate container.
 
-The earliest qualifying declaration is shown. A standalone quantity needs evidence of front-panel context. A named net declaration is detectable on any panel. Verify its placement and that it refers to the whole container.
+The earliest qualifying whole-container declaration is shown. A standalone quantity needs evidence of front-panel context. A named net declaration is detectable on any panel. Verify placement and any paired measurements on the package.
 
 First cue match at line 2
 
@@ -79,7 +97,7 @@ First cue match at line 2
 
 Look for a lot designation and its associated code.
 
-Confirm that the code identifies the batch and appears on the required labels.
+Placeholder wording needs manual review. Confirm that the code identifies the batch and appears on the required labels.
 
 First cue match at line 6
 

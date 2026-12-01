@@ -1,4 +1,5 @@
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 
@@ -35,3 +36,18 @@ def test_demo_can_explicitly_regenerate_existing_reports(tmp_path):
     assert run.returncode == 0, run.stderr
     assert existing.read_text(encoding="utf-8").startswith("# Supplement label gap report")
     assert len(list(tmp_path.glob("*.md"))) == len(list(tmp_path.glob("*.pdf"))) == 4
+
+
+def test_demo_check_detects_preview_stale_for_a_pdf_byte_change(tmp_path):
+    copy = tmp_path / "examples"
+    shutil.copytree(DEMO.parent, copy)
+    source = copy / "reports" / "us-gaps.pdf"
+    with source.open("ab") as pdf:
+        pdf.write(b"\n% An added PDF comment does not change the extracted text.\n")
+
+    run = subprocess.run(
+        [sys.executable, str(copy / DEMO.name), "--check"], capture_output=True, text=True,
+    )
+
+    assert run.returncode == 1
+    assert "Refresh the US gap preview" in run.stderr

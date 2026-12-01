@@ -14,7 +14,24 @@ Cue found: 6 | Cue not found: 0 | Manual review: 11
 
 ## Manual check index
 
-[US-BUSINESS | Name and place of business](#rule-us-business) · [US-SERVINGS-PER-CONTAINER | Servings per container](#rule-us-servings-per-container) · [US-DECLARATIONS | Dietary ingredients and amounts](#rule-us-declarations) · [US-DAILY-VALUES | Daily Values and footnotes](#rule-us-daily-values) · [US-BLENDS-BOTANICALS | Proprietary blends and botanical declarations](#rule-us-blends-botanicals) · [US-OTHER-INGREDIENTS | Ingredient statement](#rule-us-other-ingredients) · [US-ALLERGENS | Major food allergen declarations](#rule-us-allergens) · [US-IRON-WARNING | Iron warning for applicable products](#rule-us-iron-warning) · [US-CLAIMS | Claims and associated disclosures](#rule-us-claims) · [US-PACKAGE-LAYOUT | Package presentation and language](#rule-us-package-layout)
+### Label and packaging
+
+- [US-BUSINESS | Name and place of business](#rule-us-business)
+- [US-SERVINGS-PER-CONTAINER | Servings per container](#rule-us-servings-per-container)
+- [US-PACKAGE-LAYOUT | Package presentation and language](#rule-us-package-layout)
+
+### Product composition
+
+- [US-DECLARATIONS | Dietary ingredients and amounts](#rule-us-declarations)
+- [US-DAILY-VALUES | Daily Values and footnotes](#rule-us-daily-values)
+- [US-BLENDS-BOTANICALS | Proprietary blends and botanical declarations](#rule-us-blends-botanicals)
+- [US-OTHER-INGREDIENTS | Ingredient statement](#rule-us-other-ingredients)
+- [US-ALLERGENS | Major food allergen declarations](#rule-us-allergens)
+
+### Claims and records
+
+- [US-IRON-WARNING | Iron warning for applicable products](#rule-us-iron-warning)
+- [US-CLAIMS | Claims and associated disclosures](#rule-us-claims)
 
 ## Result guide
 
@@ -32,7 +49,7 @@ Cue found: 6 | Cue not found: 0 | Manual review: 11
 
 Look for a label line identifying the product as a dietary supplement or using a description of its dietary ingredient type or name with the word supplement.
 
-The match is a wording cue. Check that the descriptor is appropriate and appears prominently on each principal display panel.
+The checker looks for an identity before the first body section or under a front-panel heading. Check that the descriptor is appropriate and appears prominently on each principal display panel.
 
 First cue match at line 2
 
@@ -47,7 +64,7 @@ First cue match at line 2
 
 Look for a count, weight, or volume declaration for the whole package.
 
-Put a bare count or fluid-ounce declaration before the first body section or under a front-panel heading. Weight without a net declaration needs review. Check the actual amount, placement, type size and required units. The older FDA guide cites former 21 CFR 101.105, now 21 CFR 101.7.
+Put a bare count or fluid-ounce declaration before the first body section. Mark the front panel for metric-first paired volume. Weight without a net declaration needs review. Check the actual amount, placement, type size and required units. The older FDA guide cites former 21 CFR 101.105, now 21 CFR 101.7.
 
 First cue match at line 3
 
@@ -108,12 +125,13 @@ First cue match at line 8
 
 Look for a domestic phone or mailing address associated with adverse event reporting.
 
-FDA recommends stating the reporting purpose. General contacts and contradictory or explicitly foreign reporting instructions need review. Confirm that the number or full address is domestic, belongs to the responsible person and can receive serious adverse event reports.
+FDA recommends stating the reporting purpose. General contacts, uncertain phone origins and contradictory or foreign reporting instructions need review. Confirm that the number or full address is domestic, belongs to the responsible person and can receive serious adverse event reports.
 
 First cue match at line 16
 
 - [21 U.S.C. 343(y)](https://uscode.house.gov/us/usc/t21/s343/) (accessed 2026-12-01)
 - [FDA adverse event labeling guidance, section III, questions 1-2](https://www.fda.gov/regulatory-information/search-fda-guidance-documents/guidance-industry-questions-and-answers-regarding-labeling-dietary-supplements-required-dietary) (accessed 2026-12-01)
+- [NANPA NPA database, in-service US geographic assignments](https://www.nanpa.com/reports/npa-reports) (accessed 2026-12-01)
 
 <a name="rule-us-business"></a>
 

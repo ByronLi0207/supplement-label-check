@@ -15,16 +15,11 @@ sh scripts/check.sh
 3. Add a focused test for the change, including alternate wording or a likely false match when relevant. Keep fixtures fictional and keep private label or licence text out of the repository.
 4. Regenerate the committed examples with `python examples/run_demo.py --output-dir examples/reports --overwrite`. Inspect both formats, including links, evidence line ranges and PDF metadata. Run the checks and describe user-visible changes in the changelog.
 
-If the first page of the US gap report changes, refresh the README preview. In an environment with PyMuPDF installed, render that page as SVG to keep it legible at different widths:
+Refresh the README preview when regenerating the US gap report. The generator uses the top section of page one and fills the background for readability in both light and dark themes. Install the preview dependency in the development environment and run the generator.
 
 ```sh
-python - <<'PY'
-from pathlib import Path
-import pymupdf
-
-reports = Path("examples/reports")
-with pymupdf.open(reports / "us-gaps.pdf") as report:
-    preview = report[0].get_svg_image()
-(reports / "us-gaps-preview.svg").write_text(preview, encoding="utf-8")
-PY
+python -m pip install 'PyMuPDF==1.26.5'
+python examples/render_preview.py
 ```
+
+The example check compares the preview's recorded source hash with the committed US gap PDF. The publication scan checks UTF-8 text, PDF text, metadata and links, and the contents of reachable Git file versions. Use a full checkout to cover the complete history available from its refs. It flags common local path and credential patterns. Inspect rendered assets and fixture contacts during review.

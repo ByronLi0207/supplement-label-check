@@ -4,9 +4,9 @@ Supplement Label Check turns a plain-text Canadian natural health product or US 
 
 Use it to organize a draft label review before handing the label and product records to a qualified reviewer. Each finding shows what to check, the official source and date consulted, and line ranges for the first matching text cues. The checker runs locally after installation. It sends no label text across the network and does not copy label text into the reports.
 
-Preview the first page of the fictional US gap report. [Markdown report](examples/reports/us-gaps.md) · [Full PDF](examples/reports/us-gaps.pdf)
+Preview the applicability and follow-up section of the fictional US gap report. [Markdown report](examples/reports/us-gaps.md) · [Full PDF](examples/reports/us-gaps.pdf)
 
-![Page 1 of the fictional US gap report with linked applicability, follow-up and manual checks](examples/reports/us-gaps-preview.svg)
+![Excerpt from page 1 of the fictional US gap report with applicability, follow-up and grouped manual checks](examples/reports/us-gaps-preview.svg)
 
 ## Installation
 
@@ -22,7 +22,30 @@ In Windows PowerShell, activate with `.venv\Scripts\Activate.ps1`. Installation 
 
 ## Quick start
 
-Transcribe the packaging into a UTF-8 text file. Start with the front panel and mark each panel change on its own line, using headings such as `Front panel`, `Back panel`, `Side panel` or `Information panel`. Keep headings such as `Supplement Facts` and `Directions` with the text they introduce. Keep a wrapped ingredient or dose on adjacent lines within its section. Canadian text may include English, French or both. Preserve the separator when the label prints English and French headings together. Include all applicable panels and keep the artwork and licence documents for the human review.
+Transcribe the packaging into a UTF-8 text file of up to 1 MiB (1,048,576 bytes). Start with the front panel and mark panel changes on their own lines. Keep each section heading next to its text and keep wrapped ingredient or dose lines together. Include all applicable panels and keep the artwork and licence documents for the human review.
+
+<details>
+<summary>Example of a marked-up Canadian transcript</summary>
+
+```text
+Front panel:
+Fictional Vitamin C
+60 tablets
+
+Back panel:
+Medicinal ingredients:
+Vitamin C (ascorbic acid)
+100 mg per tablet
+
+Directions:
+Use 1 tablet daily.
+Storage:
+Store tightly closed.
+```
+
+</details>
+
+Canadian transcripts may use English, French or both. The checker recognizes slash (`/`) and vertical bar (`|`) separators in supported English/French heading pairs, in either language order. For US transcripts, the first recognizable `Supplement Facts` section supplies the serving-size and amount-heading checks. Review any additional facts sections against the artwork.
 
 ```sh
 supplement-label-check ca examples/inputs/ca-gaps.txt --output-dir demo/ca-gaps

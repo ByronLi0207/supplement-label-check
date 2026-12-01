@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Review contradictory US adverse-event instructions and phone numbers of uncertain domestic origin.
+- Reject per-dose net quantities and invalid US serving sizes, and recognize paired front-panel volume declarations.
+- Tighten US identity and Canadian directions, storage and lot cues. Document the input limit, bilingual separators and US facts-panel scope.
+- Group manual checks by topic and make the README preview compact, opaque and checked against its PDF source.
+- Scan reachable Git file contents for CJK and common privacy patterns, and exercise the installed wheel and launcher in CI.
+
 - Keep quantity, ingredient, serving-size and amount cues within the appropriate label context. Show the earliest qualifying net quantity.
 - Review negated or conflicting US adverse-event contact instructions and reject malformed Canadian contact tokens.
 - Surface applicability and exemption links before cue gaps, and give all manual checks a linked index.
