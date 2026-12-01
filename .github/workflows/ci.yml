@@ -40,26 +40,33 @@ jobs:
         run: |
           smoke_dir="$(mktemp -d)"
           trap 'rm -rf -- "$smoke_dir"' EXIT
-          mkdir "$smoke_dir/source"
+          mkdir "$smoke_dir/source" "$smoke_dir/unpacked"
           git archive HEAD | tar -x -C "$smoke_dir/source"
-          python -m pip wheel --no-deps --wheel-dir "$smoke_dir/dist" "$smoke_dir/source"
+          python -m pip install 'build==1.4.4'
+          python -m build --sdist --outdir "$smoke_dir/sdist" "$smoke_dir/source"
+          tar -tzf "$smoke_dir"/sdist/*.tar.gz > "$smoke_dir/sdist-files"
+          grep -E '^[^/]+/scripts/check\.sh$' "$smoke_dir/sdist-files"
+          grep -E '^[^/]+/scripts/check_cjk\.py$' "$smoke_dir/sdist-files"
+          tar -xzf "$smoke_dir"/sdist/*.tar.gz --strip-components=1 -C "$smoke_dir/unpacked"
+          python -m pip wheel --no-deps --wheel-dir "$smoke_dir/dist" "$smoke_dir"/sdist/*.tar.gz
           python -m venv "$smoke_dir/venv"
           "$smoke_dir/venv/bin/python" -m pip install --upgrade pip
           "$smoke_dir/venv/bin/python" -m pip install "$smoke_dir"/dist/*.whl
 
           cd "$smoke_dir"
-          "$smoke_dir/venv/bin/supplement-label-check" ca "$GITHUB_WORKSPACE/examples/inputs/ca-gaps.txt" \
+          examples_dir="$smoke_dir/unpacked/examples"
+          "$smoke_dir/venv/bin/supplement-label-check" ca "$examples_dir/inputs/ca-gaps.txt" \
             --output-dir demo/ca-gaps
-          "$smoke_dir/venv/bin/supplement-label-check" us "$GITHUB_WORKSPACE/examples/inputs/us-gaps.txt" \
+          "$smoke_dir/venv/bin/supplement-label-check" us "$examples_dir/inputs/us-gaps.txt" \
             --output-dir demo/us-gaps
           for market in ca us; do
-            cmp "demo/$market-gaps/report.md" "$GITHUB_WORKSPACE/examples/reports/$market-gaps.md"
+            cmp "demo/$market-gaps/report.md" "$examples_dir/reports/$market-gaps.md"
             test "$(head -c 5 "demo/$market-gaps/report.pdf")" = '%PDF-'
           done
 
-          "$smoke_dir/venv/bin/python" "$GITHUB_WORKSPACE/examples/run_demo.py" --output-dir all-reports
+          "$smoke_dir/venv/bin/python" "$examples_dir/run_demo.py" --output-dir all-reports
           for example in ca-complete ca-gaps us-complete us-gaps; do
-            cmp "all-reports/$example.md" "$GITHUB_WORKSPACE/examples/reports/$example.md"
+            cmp "all-reports/$example.md" "$examples_dir/reports/$example.md"
             test "$(head -c 5 "all-reports/$example.pdf")" = '%PDF-'
           done
           echo 'Installed wheel launchers and four-case demo passed.'

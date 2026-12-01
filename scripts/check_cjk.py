@@ -37,6 +37,9 @@ EMAIL = re.compile(
     re.IGNORECASE,
 )
 EXAMPLE_DOMAINS = ("example", "example.com", "example.net", "example.org", "invalid", "localhost", "test")
+GITHUB_NOREPLY = re.compile(
+    r"(?:[0-9]+\+)?[A-Z0-9]+(?:-[A-Z0-9]+)*@users\.noreply\.github\.com", re.IGNORECASE | re.ASCII,
+)
 PRIVATE_PHONE = re.compile(
     r"^[ \t]*(?:(?:personal|private|home)[ \t]+(?:phone|telephone|mobile|cell)|mobile|cell)"
     r"(?:[ \t]+(?:number|no\.?))?[ \t]*:[ \t]*(?P<number>\+?\(?[0-9][0-9 .()+-]{6,}[0-9])",
@@ -166,11 +169,20 @@ def _scan_history():
     return scan
 
 
+def _commit_metadata():
+    raw = _git("log", "--all", "-z", "--format=%an%x00%ae%x00%cn%x00%ce%x00%B").decode("utf-8")
+    # Git emits five NUL-delimited fields in this order for each commit.
+    return "\n".join(
+        field for index, field in enumerate(raw.split("\0"))
+        if index % 5 not in (1, 3) or not GITHUB_NOREPLY.fullmatch(field)
+    )
+
+
 def main():
     working = _scan_working_tree()
     index = _scan_index()
     history = _scan_history()
-    metadata = _git("log", "--all", "--format=%an%n%ae%n%cn%n%ce%n%B").decode("utf-8")
+    metadata = _commit_metadata()
     metadata_cjk = len(CJK.findall(metadata))
     metadata_privacy = _privacy_hits(metadata)
     unreadable = working.unreadable + index.unreadable + history.unreadable

@@ -1,2 +1,3 @@
 include CHANGELOG.md CITATION.cff CONTRIBUTING.md
+include scripts/check.sh scripts/check_cjk.py
 recursive-include examples *.md *.pdf *.py *.svg *.txt
