@@ -3,6 +3,8 @@ import shutil
 import subprocess
 import sys
 
+import pytest
+
 
 SCANNER = Path(__file__).resolve().parents[1] / "scripts" / "check_cjk.py"
 
@@ -13,10 +15,10 @@ def git(repo, *args):
     )
 
 
-def commit(repo, message):
+def commit(repo, message, *, author="Publication Fixture", email="noreply@example.com"):
     git(repo, "add", "-A")
-    git(repo, "-c", "user.name=Publication Fixture", "-c", "user.email=noreply@example.com",
-        "-c", "commit.gpgsign=false", "commit", "-m", message)
+    git(repo, "-c", f"user.name={author}", "-c", f"user.email={email}",
+        "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", message)
 
 
 def run_scan(repo):
@@ -101,6 +103,43 @@ def test_publication_scan_allows_reserved_contact_examples(tmp_path):
     run = run_scan(tmp_path)
 
     assert run.returncode == 0, run.stdout + run.stderr
+
+
+@pytest.mark.parametrize("local_part", ["fixture-user", "12345+fixture-user"])
+def test_publication_scan_allows_github_noreply_in_commit_email_fields(tmp_path, local_part):
+    git(tmp_path, "init", "-q")
+    address = local_part + "@" + "users.noreply.github.com"
+    commit(tmp_path, "Add publication fixture", email=address)
+
+    run = run_scan(tmp_path)
+
+    assert run.returncode == 0, run.stdout + run.stderr
+
+
+def test_publication_scan_checks_github_noreply_outside_commit_email_fields(tmp_path):
+    git(tmp_path, "init", "-q")
+    address = "12345+fixture-user" + "@" + "users.noreply.github.com"
+    (tmp_path / "notes.txt").write_text(f"Email: {address}\n", encoding="utf-8")
+    commit(tmp_path, f"Add fixture from {address}", author=address, email=address)
+
+    run = run_scan(tmp_path)
+
+    assert run.returncode == 1
+    assert "Working tree notes.txt: 0 CJK characters, 1 privacy patterns" in run.stdout
+    assert "3 in commit metadata" in run.stdout
+    assert address not in run.stdout
+
+
+def test_publication_scan_rejects_lookalike_noreply_commit_email(tmp_path):
+    git(tmp_path, "init", "-q")
+    address = "12345+fixture-user" + "@" + "users.noreply.github.com.invalid-extra"
+    commit(tmp_path, "Add publication fixture", email=address)
+
+    run = run_scan(tmp_path)
+
+    assert run.returncode == 1
+    assert "2 in commit metadata" in run.stdout
+    assert address not in run.stdout
 
 
 def test_publication_scan_detects_contact_fields_and_additional_paths(tmp_path):
