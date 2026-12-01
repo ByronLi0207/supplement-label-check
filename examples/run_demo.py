@@ -21,13 +21,19 @@ def _pdf_signature(contents: bytes):
     from pypdf import PdfReader
 
     reader = PdfReader(BytesIO(contents))
+    page_numbers = {page.indirect_reference.idnum: index for index, page in enumerate(reader.pages)}
+
+    def link_target(reference):
+        annotation = reference.get_object()
+        if "/Dest" in annotation:
+            page, *position = annotation["/Dest"]
+            return ("page", page_numbers[page.idnum], *position)
+        return ("url", annotation["/A"]["/URI"])
+
     return [
         (
             page.extract_text(),
-            [
-                ref.get_object()["/A"]["/URI"]
-                for ref in page.get("/Annots", [])
-            ],
+            [link_target(ref) for ref in page.get("/Annots", [])],
         )
         for page in reader.pages
     ]
@@ -38,11 +44,21 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--output-dir", default=Path("demo"), type=Path)
     mode.add_argument("--check", action="store_true", help="verify the committed reports without writing")
+    parser.add_argument("--overwrite", action="store_true", help="allow replacement of existing demo reports")
     args = parser.parse_args()
+    if args.check and args.overwrite:
+        parser.error("--overwrite cannot be used with --check")
 
     destination = HERE / "reports" if args.check else args.output_dir
     if not args.check:
         destination.mkdir(parents=True, exist_ok=True)
+        for _, name in CASES:
+            for suffix in (".md", ".pdf"):
+                path = destination / (name + suffix)
+                if path.is_symlink() or (path.exists() and not path.is_file()):
+                    parser.exit(1, f"Report path {path} is not a regular file.\n")
+                if path.exists() and not args.overwrite:
+                    parser.exit(1, f"Report {path} already exists. Use --overwrite or choose another directory.\n")
     for market, name in CASES:
         report = check_label(market, HERE / "inputs" / f"{name}.txt")
         markdown = markdown_report(report).encode("utf-8")
@@ -57,8 +73,10 @@ def main():
             if _pdf_signature(pdf_path.read_bytes()) != _pdf_signature(pdf):
                 parser.exit(1, f"Regenerate {pdf_path.name}. Its PDF text or links changed.\n")
         else:
-            markdown_path.write_bytes(markdown)
-            pdf_path.write_bytes(pdf)
+            mode = "wb" if args.overwrite else "xb"
+            for path, contents in ((markdown_path, markdown), (pdf_path, pdf)):
+                with path.open(mode) as report_file:
+                    report_file.write(contents)
         print(f"{name}: " + " | ".join(report.summary()))
 
     if args.check:

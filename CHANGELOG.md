@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Upgrade pip before editable installs and exercise Python 3.9 in the Ubuntu CI matrix.
+- Use label context to reduce quantity, identity and contact false positives in the Canadian and US checks. Send ambiguous cues to manual review and recognize wrapped Canadian medicinal ingredient declarations.
+- Describe the Canadian transition dates separately from the proposed extension and cite the published Order, guidance and bulletin.
+- Show the first matched line ranges, add a linked follow-up index to both report formats and refresh all four example pairs.
+- Preserve existing demo reports by default and allow explicit replacement with `--overwrite`.
+
 ## 0.1.0
 
 - Add a local label-text checker for Canadian natural health products and US dietary supplements.
