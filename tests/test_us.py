@@ -81,6 +81,9 @@ def test_directions_and_empty_headings_do_not_supply_quantities():
         ("Supplement Facts\nServing Size 2 tsp. (10 mL)", "US-SERVING-SIZE"),
         ("Supplement Facts\nServing Size 1 scoop\n(5 g)", "US-SERVING-SIZE"),
         ("Supplement Facts\nServing Size 2 capsules / 1 packet", "US-SERVING-SIZE"),
+        ("Supplement Facts\nServing Size 2 capsules / 2 capsule", "US-SERVING-SIZE"),
+        ("Supplement Facts\nServing Size 1/2 tablet (0.5 tablets)", "US-SERVING-SIZE"),
+        ("Supplement Facts\nServing Size 1,000 drops / 1000 drops", "US-SERVING-SIZE"),
         ("Supplement Facts\nServing Size 2 capsules Servings Per Container: 30", "US-SERVING-SIZE"),
         ("[Front panel]\nVitamin C Supplement", "US-IDENTITY"),
         ("[Front panel]\n120 mL (4 fl oz)", "US-NET-QUANTITY"),
@@ -158,6 +161,19 @@ def test_bare_dosage_in_the_body_is_not_package_quantity(heading):
         ("Report adverse events to your health-care provider at (202) 555-0147.", "review"),
         ("Report adverse events to FDA MedWatch at (202) 555-0147.", "review"),
         ("Report adverse events to the health department at (202) 555-0147.", "review"),
+        ("To report adverse events, call your local hospital at (202) 555-0147.", "review"),
+        ("Report adverse events to Example Harbor Hospital at (202) 555-0147.", "review"),
+        ("For adverse event reporting, call (202) 555-0147 (registered nurse).", "review"),
+        ("For adverse event reporting, call a registered nurse at (202) 555-0147.", "review"),
+        ("To report adverse events, do not call (202) 555-0147.", "review"),
+        ("To report adverse events, don't dial our number at (202) 555-0147.", "review"),
+        ("To report adverse events, never call:\n(202) 555-0147.", "review"),
+        (
+            "To report adverse events, call (202) 555-0147. "
+            "For product questions, do not call (202) 555-0148.",
+            "present",
+        ),
+        ("To report adverse events, call (202) 555-0147. Do not call this number.", "review"),
         ("Do not use this phone to report adverse events: (202) 555-0147.", "review"),
         # Ofcom reserves London 020 7946 0000-0999 for drama.
         ("To report adverse events, telephone +44 20 7946 0123.", "review"),
@@ -365,6 +381,17 @@ def test_per_dose_amounts_do_not_supply_net_quantity(wording):
 )
 def test_invalid_serving_amounts_do_not_supply_serving_size(wording):
     assert statuses(f"Supplement Facts\nServing Size {wording}")["US-SERVING-SIZE"] == "missing"
+
+
+@pytest.mark.parametrize(
+    "wording",
+    ["2 tablets (3 capsules)", "1 capsule / 2 capsules", "1.5 scoops\n(2 scoops)", "1 soft gelcap / 2 softgels"],
+)
+def test_conflicting_serving_equivalents_need_review(wording):
+    text = f"Supplement Facts\nServing Size {wording}"
+    finding = next(finding for finding in evaluate(text, RULES) if finding.rule.id == "US-SERVING-SIZE")
+    assert finding.status == "review"
+    assert finding.line_ranges == ((2, text.count("\n") + 1),)
 
 
 @pytest.mark.parametrize(

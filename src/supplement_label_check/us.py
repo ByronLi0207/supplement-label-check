@@ -4,7 +4,7 @@ import re
 from typing import Iterator
 
 from .rules import Rule, Source
-from .transcript import FRONT_PANEL, OTHER_PANELS, is_positive_quantity
+from .transcript import FRONT_PANEL, OTHER_PANELS, is_positive_quantity, quantity_value
 
 
 _REVIEWED = "2026-12-01"
@@ -56,9 +56,11 @@ _FORM = (
     r"(?:tablets?|capsules?|caplets?|(?:soft[ -]?)?gelcaps?|soft[ -]?gels?|"
     r"gumm(?:y|ies)|packets?|sachets?|chews?|lozenges?)"
 )
+_SCOOP = r"(?:(?:level|rounded|heaped|heaping)[ \t]+)?scoops?"
+_COUNT_SERVING_UNIT = re.compile(rf"(?:{_FORM}|{_SCOOP}|drops?)", re.IGNORECASE)
 _FLUID_OUNCE = r"(?:fl(?:uid)?\.?[ \t]*oz\.?|fluid[ \t]+ounces?)"
 _SERVING_UNIT = (
-    rf"(?:{_FORM}|(?:(?:level|rounded|heaped|heaping)[ \t]+)?scoops?|drops?|"
+    rf"(?:{_FORM}|{_SCOOP}|drops?|"
     rf"(?:tea|table)spoons?(?:fuls?)?|tsp\.?|tbsp\.?|mL|grams?|g|{_FLUID_OUNCE})"
 )
 _WEIGHT_UNIT = r"(?:oz\.?|ounces?|lb\.?|pounds?|g|kg|grams?|kilograms?)"
@@ -157,13 +159,13 @@ _APPROXIMATE = r"(?:(?:about|approx(?:imately)?\.?)[ \t]+)?"
 _SERVING_EQUIVALENT = (
     rf"(?:[ \t]*(?:\n[ \t]*)?(?P<parenthesis>\()[ \t]*|[ \t]*/[ \t]*)"
     rf"{_APPROXIMATE}(?P<secondary>{_NUMBER})[ \t]*"
-    rf"(?:{_SECOND_UNIT}|{_SERVING_UNIT}|mcg|[µμ]g|micrograms?)\b\.?"
+    rf"(?P<secondary_unit>{_SECOND_UNIT}|{_SERVING_UNIT}|mcg|[µμ]g|micrograms?)\b\.?"
     r"(?(parenthesis)[ \t]*\))"
 )
 _NEXT_FACTS_ROW = r"(?:(?:servings|servs\.?)[ \t]+per[ \t]+container|amount[ \t]+per)\b"
 _SERVING_SIZE = re.compile(
     rf"{_ROW_START}{_SERVING_LABEL}[ \t]*:?[ \t]*(?:\n[ \t]*)?"
-    rf"{_QUANTITY}[ \t]*{_SERVING_UNIT}\b\.?(?:{_SERVING_EQUIVALENT})?"
+    rf"{_QUANTITY}[ \t]*(?P<serving_unit>{_SERVING_UNIT})\b\.?(?:{_SERVING_EQUIVALENT})?"
     r"(?:[ \t]+per[ \t]+serving\b)?[ \t]*\.?[ \t]*"
     rf"(?=$|[;|]|{_NEXT_FACTS_ROW})"
     rf"(?!(?:[;|\n][ \t]*)+(?:\([ \t]*)?{_PACKAGE_WORDING})"
@@ -220,8 +222,10 @@ _REPORTING_PURPOSE = re.compile(
 )
 _ADVERSE_TOPIC = re.compile(rf"\b(?:for|about|regarding)[ \t]+(?:serious[ \t]+)?{_ADVERSE_TERM}\b", re.IGNORECASE)
 _THIRD_PARTY_CONTACT = re.compile(
-    r"\b(?:a|the|your|call|phone|contact|to)[ \t]+(?:doctor|physician|clinician|pharmacist|"
+    r"\b(?:a|the|your|call|phone|contact|to)[ \t]+(?:doctor|physician|clinician|pharmacist|nurse|hospital|"
     r"health[ \t-]*care[ \t]+(?:provider|professional))\b"
+    r"|\b(?:local|nearest)[ \t]+hospital\b|\b(?:registered|licensed|triage|on[ -]call)[ \t]+nurse\b"
+    r"|\b(?:call|phone|contact|to)[ \t]+(?:[a-z][a-z'-]*[ \t]+){1,5}hospital\b"
     r"|\b(?:to|call|contact|at|with)[ \t]+(?:the[ \t]+)?"
     r"(?:fda|food[ \t]+and[ \t]+drug[ \t]+administration|cdc|health[ \t]+department)\b"
     r"|\b(?:medwatch|poison[ \t]+control(?:[ \t]+center)?)\b",
@@ -253,6 +257,14 @@ _SAME_CONTACT = re.compile(
 )
 _NEGATION = (
     r"(?:never|cannot|(?:do|does|should|will|must)[ \t]+not|don['’]t|doesn['’]t|can['’]t|won['’]t)"
+)
+_NEGATED_CONTACT_ACTION = re.compile(
+    rf"\b{_NEGATION}[ \t]+(?:(?:ever|directly)[ \t]+)?"
+    r"(?:call|dial|phone|telephone|write|mail|text|contact|use)\b"
+    r"(?:[ \t]+(?:(?:the|this|that|our)[ \t]+)?(?:following[ \t]+)?"
+    r"(?:(?:phone|telephone|mailing)[ \t]+)?(?:number|address|line|hotline|office|phone|telephone))?"
+    r"(?:[ \t]+(?:at|on|to))?[ \t:.,–-]*$",
+    re.IGNORECASE,
 )
 _NEGATED_REPORTING = re.compile(
     rf"\b{_NEGATION}[ \t]+(?:report|accept|receive|submit|send|handle)\b[^.!?;|\n]{{0,90}}?\b{_ADVERSE_TERM}\b"
@@ -315,6 +327,31 @@ def _match_net_quantity(text: str) -> tuple[str, tuple[tuple[int, int], ...]]:
     return ("review", ambiguous) if ambiguous else ("missing", ())
 
 
+def _count_serving_unit(unit: str) -> str:
+    if not _COUNT_SERVING_UNIT.fullmatch(unit):
+        return ""
+    name = re.sub(r"[ \t-]+", "", unit.casefold())
+    if name.endswith(("scoop", "scoops")):
+        return "scoop"
+    aliases = {"gummie": "gummy", "softgelcap": "softgel", "gelcap": "softgel", "sachet": "packet"}
+    name = name.rstrip("s")
+    return aliases.get(name, name)
+
+
+def _serving_equivalent_conflicts(match: re.Match) -> bool:
+    if match["secondary"] is None:
+        return False
+    primary_unit = _count_serving_unit(match["serving_unit"])
+    secondary_unit = _count_serving_unit(match["secondary_unit"])
+    if not primary_unit or not secondary_unit:
+        return False
+    if primary_unit != secondary_unit:
+        return "packet" not in (primary_unit, secondary_unit)
+    primary = quantity_value(match["quantity"].replace(",", ""))
+    secondary = quantity_value(match["secondary"].replace(",", ""))
+    return primary is None or secondary is None or primary != secondary
+
+
 def _match_facts_cue(text: str, cue: re.Pattern) -> tuple[str, tuple[tuple[int, int], ...]]:
     title = _FACTS_TITLE.search(text)
     if not title:
@@ -326,7 +363,8 @@ def _match_facts_cue(text: str, cue: re.Pattern) -> tuple[str, tuple[tuple[int, 
         fields = match.groupdict()
         quantities = (fields.get("quantity"), fields.get("secondary"))
         if all(quantity is None or is_positive_quantity(quantity) for quantity in quantities):
-            return "present", ((start + match.start(), start + match.end()),)
+            status = "review" if cue is _SERVING_SIZE and _serving_equivalent_conflicts(match) else "present"
+            return status, ((start + match.start(), start + match.end()),)
     return "missing", ()
 
 
@@ -350,7 +388,8 @@ def _referenced_contact(clause: str, preceding: str) -> tuple[str, str]:
     reference = _SAME_CONTACT.search(clause)
     if not (reference or _CANADA_ONLY_LABEL.fullmatch(clause)):
         return "", ""
-    if not _RESTRICTED_CONTACT_PURPOSE.search(clause) or _CONTACT.search(clause):
+    restricted = _RESTRICTED_CONTACT_PURPOSE.search(clause) or _NEGATED_CONTACT_ACTION.search(clause)
+    if not restricted or _CONTACT.search(clause):
         return "", ""
 
     # Resolve the reference against the nearest contact within two line breaks.
@@ -390,6 +429,7 @@ def _match_adverse_contact(text: str) -> tuple[str, tuple[tuple[int, int], ...]]
         if line_start and _CONTACT_LABEL.fullmatch(prefix) and not _REPORTING_PURPOSE.search(purpose):
             previous_start = text.rfind("\n", 0, line_start - 1) + 1
             heading = text[previous_start:line_start - 1]
+            prefix = heading + " " + prefix
             purpose = heading + " " + purpose
             purpose_start = previous_start
 
@@ -399,10 +439,11 @@ def _match_adverse_contact(text: str) -> tuple[str, tuple[tuple[int, int], ...]]
         foreign = match.group("international") or _EXPLICIT_FOREIGN.search(purpose)
         evidence = ((purpose_start, line_end),)
         key = _contact_key(match)
-        if _RESTRICTED_CONTACT_PURPOSE.search(purpose):
+        blocked_action = _NEGATED_CONTACT_ACTION.search(prefix)
+        if blocked_action or _RESTRICTED_CONTACT_PURPOSE.search(purpose):
             restricted_contacts.setdefault(key, evidence)
         if _REPORTING_PURPOSE.search(purpose):
-            if unrelated or foreign or _NEGATED_REPORTING.search(purpose):
+            if unrelated or foreign or blocked_action or _NEGATED_REPORTING.search(purpose):
                 return "review", confirmed + evidence
             if uncertain or _THIRD_PARTY_CONTACT.search(purpose):
                 if not ambiguous:
