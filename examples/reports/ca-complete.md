@@ -8,6 +8,15 @@ Comparison basis: selected amended federal label requirements. Review the transi
 
 Cue found: 9 | Cue not found: 0 | Manual review: 13
 
+## Check applicability first
+
+- [CA-01 | Applicable labelling version and transition](#rule-ca-01)
+- [CA-11 | Product Facts Table applicability and exemptions](#rule-ca-11)
+
+## Manual check index
+
+[CA-10 | Required English and French information](#rule-ca-10) · [CA-12 | Principal display panel and responsible party](#rule-ca-12) · [CA-13 | Specialized products and licensed claims](#rule-ca-13) · [CA-14 | All medicinal ingredients and source material](#rule-ca-14) · [CA-15 | Allergens, gluten and sulphites](#rule-ca-15) · [CA-16 | Aspartame and mercury declarations](#rule-ca-16) · [CA-17 | Recommended use, route, duration and storage](#rule-ca-17) · [CA-18 | Risk information](#rule-ca-18) · [CA-19 | Artwork, label locations and space flexibilities](#rule-ca-19) · [CA-20 | Security packaging and special container warnings](#rule-ca-20) · [CA-21 | Former-regime label content](#rule-ca-21)
+
 ## Result guide
 
 - **Cue found**. Inspect the first cue matches in context.
@@ -55,7 +64,7 @@ First cue match at line 3
 
 Look for a count or a weight or volume declaration for the immediate container.
 
-A standalone quantity needs an explicit front-panel marker or product-number context. Verify that the amount refers to the whole container and appears on the correct panel.
+The earliest qualifying declaration is shown. A standalone quantity needs evidence of front-panel context. A named net declaration is detectable on any panel. Verify its placement and that it refers to the whole container.
 
 First cue match at line 2
 
@@ -100,7 +109,7 @@ First cue match at line 7
 
 Look for a medicinal-ingredient heading and a quantitative entry.
 
-The search ends at the next recognized heading or blank line. Review homeopathic and other specialized dosage or potency declarations directly.
+The search ends at the next recognized section or panel heading or a blank line. Review homeopathic and other specialized dosage or potency declarations directly.
 
 First cue match at lines 10-11
 
@@ -115,7 +124,7 @@ First cue match at lines 10-11
 
 Look for a directions or dose block with a numeric amount and a dosage unit.
 
-Verify the dose, frequency, target population and duration, if specified, against the licence.
+The search stays within the directions block. Verify the dose, frequency, target population and duration, if specified, against the licence.
 
 First cue match at line 17
 

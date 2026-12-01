@@ -17,6 +17,8 @@ DISCLAIMER = (
     "Self-checking aid only. This report provides no legal or regulatory advice. "
     "Have a qualified person review the product and original label before market launch."
 )
+APPLICABILITY_HEADING = "Check applicability first"
+MANUAL_HEADING = "Manual check index"
 
 STATUS = {
     "present": ("Cue found", "Inspect the first cue matches in context."),
@@ -46,6 +48,18 @@ def _anchor(finding: Finding) -> str:
     return f"rule-{finding.rule.id.lower()}"
 
 
+def _markdown_link(finding: Finding) -> str:
+    return f"[{_heading(finding)}](#{_anchor(finding)})"
+
+
+def _manual_checks(report: Report, *, priority: bool) -> tuple[Finding, ...]:
+    return tuple(
+        finding for finding in report.findings
+        if finding.status == "review" and not finding.line_ranges
+        and finding.rule.priority_manual == priority
+    )
+
+
 def _follow_up(report: Report) -> tuple[Finding, ...]:
     return tuple(
         finding for finding in report.findings
@@ -68,15 +82,24 @@ def markdown_report(report: Report) -> str:
         "# Supplement label gap report", "", f"**{report.market}**", "", DISCLAIMER, "",
         report.scope, "", " | ".join(report.summary()), "",
     ]
+    applicability = _manual_checks(report, priority=True)
+    if applicability:
+        lines.extend((f"## {APPLICABILITY_HEADING}", ""))
+        lines.extend(f"- {_markdown_link(finding)}" for finding in applicability)
+        lines.append("")
+
     follow_up = _follow_up(report)
     if follow_up:
         lines.extend(("## Follow-up at a glance", ""))
         lines.extend(
-            f"- [{_heading(finding)}](#{_anchor(finding)}) "
+            f"- {_markdown_link(finding)} "
             f"**{STATUS[finding.status][0]}.** {finding.rule.detail}"
             for finding in follow_up
         )
         lines.append("")
+    manual = _manual_checks(report, priority=False)
+    if manual:
+        lines.extend((f"## {MANUAL_HEADING}", "", " · ".join(map(_markdown_link, manual)), ""))
     lines.extend((
         "## Result guide", "",
         *(f"- **{label}**. {guide}" for label, guide in STATUS.values()),
@@ -114,6 +137,10 @@ def _deterministic_canvas(*args, **kwargs):
     return canvas.Canvas(*args, **{**kwargs, "invariant": True})
 
 
+def _pdf_link(finding: Finding, color: str) -> str:
+    return f'<link href="#{_anchor(finding)}" color="{color}"><u>{escape(_heading(finding))}</u></link>'
+
+
 def pdf_report(report: Report) -> bytes:
     output = BytesIO()
     document = SimpleDocTemplate(
@@ -131,6 +158,7 @@ def pdf_report(report: Report) -> bytes:
     heading = ParagraphStyle("heading", parent=body, fontName="Helvetica-Bold", fontSize=11,
                              leading=15, textColor=navy, spaceBefore=8, spaceAfter=2)
     source_style = ParagraphStyle("source", parent=body, fontSize=8.5, leading=12, spaceAfter=1)
+    index_style = ParagraphStyle("index", parent=body, fontSize=9, leading=12)
     link_color = "#145889"
 
     story = [
@@ -140,13 +168,25 @@ def pdf_report(report: Report) -> bytes:
         Paragraph(escape(report.scope), body),
         Paragraph("<b>" + escape(" | ".join(report.summary())) + "</b>", body),
     ]
+    applicability = _manual_checks(report, priority=True)
+    if applicability:
+        story.extend((
+            Paragraph(APPLICABILITY_HEADING, heading),
+            Paragraph("<br/>".join(_pdf_link(finding, link_color) for finding in applicability), index_style),
+        ))
     follow_up = _follow_up(report)
     if follow_up:
         story.append(Paragraph("Follow-up at a glance", heading))
         for finding in follow_up:
-            link = f'<link href="#{_anchor(finding)}" color="{link_color}"><u>{escape(_heading(finding))}</u></link>'
+            link = _pdf_link(finding, link_color)
             status = escape(STATUS[finding.status][0])
             story.append(Paragraph(f"{link}<br/><b>{status}.</b> {escape(finding.rule.detail)}", body))
+    manual = _manual_checks(report, priority=False)
+    if manual:
+        story.extend((
+            Paragraph(MANUAL_HEADING, heading),
+            Paragraph(" &middot; ".join(_pdf_link(finding, link_color) for finding in manual), index_style),
+        ))
     story.extend((
         Paragraph("Result guide", heading),
         *(Paragraph(f"<b>{escape(label)}</b>. {escape(guide)}", body)

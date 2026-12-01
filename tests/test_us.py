@@ -62,10 +62,15 @@ def test_directions_and_empty_headings_do_not_supply_quantities():
         ("Net 32 fl oz (1 qt)", "US-NET-QUANTITY"),
         ("6 oz Net wt. (170 g)", "US-NET-QUANTITY"),
         ("Supplement Facts; Serv size 2 tablets", "US-SERVING-SIZE"),
-        ("Each Tablet Contains", "US-AMOUNT-HEADING"),
-        ("Amount per 2 Tablets", "US-AMOUNT-HEADING"),
+        ("Supplement Facts\nEach Tablet Contains", "US-AMOUNT-HEADING"),
+        ("Supplement Facts\nAmount per 2 Tablets", "US-AMOUNT-HEADING"),
+        ("Supplement Facts: Serving Size 2 Capsules", "US-SERVING-SIZE"),
+        ("Supplement Facts Serving Size: 1 level scoop (5 g)", "US-SERVING-SIZE"),
+        ("Supplement Facts\nServing Size:\n1 rounded scoop (5 g)", "US-SERVING-SIZE"),
+        ("Supplement Facts | Amount per 2 Capsules", "US-AMOUNT-HEADING"),
         ("To report a serious adverse event, call +1 (202) 555-0147", "US-ADVERSE-EVENT-CONTACT"),
         ("Adverse event reporting:\nPhone: (202) 555-0147", "US-ADVERSE-EVENT-CONTACT"),
+        ("Adverse event reporting:\nTelephone: (202) 555-0147", "US-ADVERSE-EVENT-CONTACT"),
         ("Report adverse events to:\nPO Box 101, Example Cove, OR 97000", "US-ADVERSE-EVENT-CONTACT"),
     ],
 )
@@ -103,6 +108,18 @@ def test_bare_dosage_in_the_body_is_not_package_quantity(heading):
         ("Wholesale orders only, call (202) 555-0147.", "missing"),
         ("Wholesale orders:\nPhone: (202) 555-0147", "missing"),
         ("Adverse events will be reviewed. Wholesale orders: (202) 555-0147", "missing"),
+        ("Do not use this phone to report adverse events: (202) 555-0147.", "review"),
+        ("To report adverse events, telephone +44 20 7183 8750.", "review"),
+        ("To report adverse events outside the U.S. only, call (604) 555-0147.", "review"),
+        ("To report adverse events, call (604) 555-0147 (Canada only).", "review"),
+        ("For adverse events, write to the UK office at 10 London Road, London.", "review"),
+        ("Do not report adverse events to this distributor.", "review"),
+        ("Adverse event reporting (sales only): (202) 555-0147.", "review"),
+        (
+            "To report adverse events, call (202) 555-0147.\n"
+            "Do not use (202) 555-0147 to report adverse events.",
+            "review",
+        ),
     ],
 )
 def test_adverse_event_contact_checks_the_report_purpose(text, expected):
@@ -118,3 +135,36 @@ def test_contextual_cue_ranges_point_to_the_actual_evidence():
     findings = {finding.rule.id: finding for finding in evaluate(text, RULES)}
     assert findings["US-NET-QUANTITY"].line_ranges == ((5, 5),)
     assert findings["US-ADVERSE-EVENT-CONTACT"].line_ranges == ((7, 8),)
+
+
+@pytest.mark.parametrize("heading", ["Directions:", "Back Panel", "Side Panel", "Information Panel:"])
+def test_facts_cues_do_not_cross_panel_or_section_boundaries(heading):
+    results = statuses(f"Supplement Facts\n{heading}\nServing Size 2 Capsules\nAmount Per Serving")
+    assert results["US-FACTS-TITLE"] == "present"
+    assert results["US-SERVING-SIZE"] == results["US-AMOUNT-HEADING"] == "missing"
+
+
+def test_first_facts_section_cannot_borrow_from_a_second_section():
+    results = statuses(
+        "Supplement Facts: Serving Size 2 Capsules; Directions: Take one.\n"
+        "Back Panel:\nSupplement Facts\nAmount Per Serving"
+    )
+    assert results["US-SERVING-SIZE"] == "present"
+    assert results["US-AMOUNT-HEADING"] == "missing"
+
+
+def test_standalone_nutrition_rows_do_not_supply_facts_cues():
+    results = statuses("Serving Size 2 Capsules\nAmount Per Serving")
+    assert results["US-SERVING-SIZE"] == results["US-AMOUNT-HEADING"] == "missing"
+
+
+def test_net_quantity_uses_earliest_sufficient_front_panel_evidence():
+    text = "Front Panel:\n60 Capsules\nNet Wt. 5.2 oz (147 g)"
+    finding = next(finding for finding in evaluate(text, RULES) if finding.rule.id == "US-NET-QUANTITY")
+    assert finding.status == "present"
+    assert finding.line_ranges == ((2, 2),)
+
+
+def test_unqualified_front_panel_weight_needs_review():
+    assert statuses("Front Panel:\n12 oz (340 g)")["US-NET-QUANTITY"] == "review"
+    assert statuses("Front Panel:\n12 oz (340 g)\nNet Wt. 5.2 oz (147 g)")["US-NET-QUANTITY"] == "present"

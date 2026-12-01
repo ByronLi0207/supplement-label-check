@@ -79,14 +79,30 @@ _NON_MEDICINAL = (
     r"non[- \t]medicinal[ \t]+ingredients?",
     r"ingr[ée]dients?[ \t]+non[- \t]m[ée]dicin(?:al|aux)",
 )
-_USES = (r"uses?|purpose|(?:recommended|suggested)[ \t]+uses?", r"usages?|emplois?[ \t]+recommand[ée]s?")
+_USES = (
+    r"use(?:s|\(s\))?|purpose|(?:recommended|suggested)[ \t]+uses?(?:[ \t]+or[ \t]+purpose)?",
+    r"usages?(?:[ \t]+recommand[ée]s?)?|emplois?[ \t]+recommand[ée]s?|"
+    r"utilisations?(?:[ \t]+recommand[ée]es?)?",
+)
 _DIRECTIONS = (r"directions?|(?:recommended[ \t]+)?dose|dosage", r"mode[ \t]+d['’]emploi|posologie")
 _CONTACT_HEADING = r"(?:questions[ \t]*\?|contact(?:[ \t]+information)?|coordonn[ée]es|renseignements)"
 _NET_HEADING = (
-    r"net[ \t]+(?:amount|contents?|quantity|weight|wt\.?|volume)",
+    r"net(?:[ \t]+(?:amount|contents?|quantity|weight|wt\.?|volume))?",
     r"quantit[ée][ \t]+nette|contenu[ \t]+net|poids[ \t]+net|volume[ \t]+net",
 )
-_FRONT_HEADING = r"(?:principal[ \t]+display[ \t]+panel|front[ \t]+panel|espace[ \t]+principal)"
+_FRONT_PANEL = (
+    r"principal[ \t]+display[ \t]+panel|front[ \t]+panel",
+    r"espace[ \t]+principal|panneau[ \t]+(?:principal|avant)|face[ \t]+avant",
+)
+_NON_FRONT_PANEL = (
+    r"(?:back|rear|side|information)[ \t]+panel",
+    r"(?:panneau|face)[ \t]+(?:arri[èe]re|lat[ée]rale?|d['’]informations?|de[ \t]+renseignements)",
+)
+_PACKAGE = r"(?:bottles?|containers?|packages?|flacons?|bouteilles?|bo[îi]tes?|emballages?)"
+_PACKAGE_COUNT_HEADING = (
+    rf"(?:(?:(?:the|each|le|la|chaque)[ \t]+)?{_PACKAGE}[ \t]+(?:contains?|contient|count|contents?|size|de)|"
+    rf"(?:contents?|count|size)[ \t]+(?:of|per)[ \t]+(?:the[ \t]+)?{_PACKAGE})"
+)
 _PRODUCT_NUMBER = r"\b(?:NPN|DIN[-\u2011]HM)[ \t]*(?::|#|[-–])?[ \t]*[0-9]{8}(?![\w-])"
 _FLAGS = re.IGNORECASE | re.MULTILINE
 
@@ -97,9 +113,17 @@ def _section_items(*headings: tuple[str, str]) -> str:
 
 def _bilingual_heading(heading: tuple[str, str]) -> str:
     english, french = (f"(?:{label})" for label in heading)
-    return rf"(?:{english}(?:[ \t]*/[ \t]*{french})?|{french}(?:[ \t]*/[ \t]*{english})?)"
+    separator = r"[ \t]*[/|][ \t]*"
+    return rf"(?:{english}(?:{separator}{french})?|{french}(?:{separator}{english})?)"
 
 
+def _panel_heading(heading: tuple[str, str]) -> str:
+    label = _bilingual_heading(heading)
+    return rf"(?:{label}|\[[ \t]*{label}[ \t]*\])"
+
+
+_FRONT_HEADING = _panel_heading(_FRONT_PANEL)
+_NON_FRONT_HEADING = _panel_heading(_NON_FRONT_PANEL)
 _BODY_HEADING = (
     rf"(?:{_section_items(_MEDICINAL, _NON_MEDICINAL, _USES, _DIRECTIONS)}|"
     rf"{_CONTACT_HEADING}|warnings?|cautions?|allergens?|allerg[èe]nes?|mises?[ \t]+en[ \t]+garde|"
@@ -107,12 +131,14 @@ _BODY_HEADING = (
     r"drug[ \t]+facts|info[- ]m[ée]dicament)"
 )
 _NEXT_HEADING = (
-    rf"(?:{_BODY_HEADING}|{_FRONT_HEADING}|{_EXPIRY_HEADING}|{_LOT_HEADING}|"
-    rf"{_section_items(_NET_HEADING)}|NPN|DIN[- ]HM|product[ \t]+licen[cs]e[ \t]+holder)"
+    rf"(?:{_BODY_HEADING}|{_FRONT_HEADING}|{_NON_FRONT_HEADING}|{_EXPIRY_HEADING}|{_LOT_HEADING}|"
+    rf"{_section_items(_NET_HEADING)}|{_PACKAGE_COUNT_HEADING}|NPN|DIN[- ]HM|product[ \t]+licen[cs]e[ \t]+holder)"
 )
+_HEADING_END = r"(?=[ \t:/|?–—-]|$)"
+_PANEL_END = r"(?=[ \t]*(?:$|[:–—-]))"
 _PANEL_BOUNDARY = re.compile(
-    rf"^[ \t]*(?:(?P<front>{_FRONT_HEADING})(?=[ \t]*(?:$|:))|"
-    rf"{_BODY_HEADING}(?=[ \t:/?(]|$))",
+    rf"^[ \t]*(?:(?P<front>{_FRONT_HEADING}){_PANEL_END}|{_NON_FRONT_HEADING}{_PANEL_END}|"
+    rf"{_BODY_HEADING}(?=[ \t:/|?(]|$))",
     _FLAGS,
 )
 _NET_VALUE = rf"{_NUMBER}[ \t]*(?:{_COUNT_UNIT}|{_WEIGHT_OR_VOLUME})\b"
@@ -124,6 +150,14 @@ _EXPLICIT_NET_AMOUNT = re.compile(
 _STANDALONE_NET_AMOUNT = re.compile(
     rf"^[ \t]*{_NET_VALUE}(?:[ \t]*/[ \t]*(?:{_NUMBER}[ \t]*)?{_COUNT_UNIT}\b)?[ \t]*\.?[ \t]*$",
     _FLAGS,
+)
+_PACKAGE_QUALIFIER = (
+    rf"[ \t]*(?:\n[ \t]*)?(?:per|par|/|in(?:[ \t]+(?:a|the|each))?|"
+    rf"dans(?:[ \t]+(?:le|la|un|une|chaque))?)[ \t]*{_PACKAGE}\b"
+)
+_DOSE_VALUE = (
+    rf"\b{_NUMBER}[ \t]*(?:\n[ \t]*(?!{_NEXT_HEADING}{_HEADING_END}))?{_DOSE_UNIT}\b"
+    rf"(?!{_PACKAGE_QUALIFIER})"
 )
 
 
@@ -141,25 +175,25 @@ def _front_segments(text: str) -> Iterator[tuple[int, int, bool]]:
 
 def _net_amount_cue(text: str) -> tuple[str, tuple[Span, ...]]:
     explicit = _EXPLICIT_NET_AMOUNT.search(text)
-    if explicit:
-        return "present", (explicit.span(),)
-
     ambiguous = None
     for start, end, labelled in _front_segments(text):
         amount = _STANDALONE_NET_AMOUNT.search(text, start, end)
         if amount is None:
             continue
         if labelled or re.search(_PRODUCT_NUMBER, text[start:end], _FLAGS):
-            return "present", (amount.span(),)
+            earliest = explicit if explicit and explicit.start() < amount.start() else amount
+            return "present", (earliest.span(),)
         if ambiguous is None:
             ambiguous = amount.span()
 
+    if explicit:
+        return "present", (explicit.span(),)
     return ("review", (ambiguous,)) if ambiguous else ("missing", ())
 
 
 def _section_value(heading: tuple[str, str], value: str, *, wrapped: bool = False) -> str:
     prefix = rf"^[ \t]*{_bilingual_heading(heading)}(?:[ \t]+\([^\n]*\))?[ \t]*"
-    content = rf"(?![ \t]*(?:$|{_NEXT_HEADING}(?=[ \t:/?]|$)))"
+    content = rf"(?![ \t]*(?:$|{_NEXT_HEADING}{_HEADING_END}))"
     if wrapped:
         separator = r"(?::[ \t]*(?:\n[ \t]*)?|\n[ \t]*)"
         preceding_lines = rf"(?:{content}[^\n]+\n)*?"
@@ -167,9 +201,13 @@ def _section_value(heading: tuple[str, str], value: str, *, wrapped: bool = Fals
     return rf"{prefix}(?::[ \t]*|\n)[ \t]*(?:\n[ \t]*)?{content}[^\n]*{value}"
 
 
-_EMAIL = r"[a-z0-9._%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}"
+_DOMAIN_LABEL = r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?"
+_DOMAIN = rf"{_DOMAIN_LABEL}(?:\.{_DOMAIN_LABEL})*\.[a-z]{{2,}}"
+_EMAIL = rf"[a-z0-9._%+-]+@{_DOMAIN}"
 _PHONE = r"(?:\+?1[ .-]?)?(?:\([0-9]{3}\)|[0-9]{3})[ .-]?[0-9]{3}[ .-]?[0-9]{4}(?![0-9])"
-_WEBSITE = r"(?:https?://)?[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}(?:/[^\s]*)?"
+_WEBSITE = rf"(?:https?://)?{_DOMAIN}(?::[0-9]+)?(?:[/?#][^\s<>]*)?"
+_CONTACT_LABEL = r"(?:phone|t[ée]l[ée]phone|telephone|e-?mail|courriel|website|site[ \t]+web)"
+_CONTACT_END = r"(?=$|[ \t,;)\]]|\.(?=[ \t]|$))"
 
 
 RULES = (
@@ -198,6 +236,7 @@ RULES = (
             "The dates above come from the published transition and Order. Confirm the current rules, "
             "licence date and sale context before relying on a missing cue."
         ),
+        priority_manual=True,
     ),
     Rule(
         id="CA-02",
@@ -218,8 +257,9 @@ RULES = (
         sources=(_reg("93", "section 93(e)"), _guide("a2.1", "section 2.1, Tables 2 and 3")),
         matcher=_net_amount_cue,
         context=(
-            "A standalone quantity needs an explicit front-panel marker or product-number context. "
-            "Verify that the amount refers to the whole container and appears on the correct panel."
+            "The earliest qualifying declaration is shown. A standalone quantity needs evidence "
+            "of front-panel context. A named net declaration is detectable on any panel. Verify "
+            "its placement and that it refers to the whole container."
         ),
     ),
     Rule(
@@ -256,7 +296,7 @@ RULES = (
         ),
         groups=((_section_value(_MEDICINAL, rf"\b{_NUMBER}[ \t]*{_AMOUNT_UNIT}(?!\w)", wrapped=True),),),
         context=(
-            "The search ends at the next recognized heading or blank line. Review homeopathic "
+            "The search ends at the next recognized section or panel heading or a blank line. Review homeopathic "
             "and other specialized dosage or potency declarations directly."
         ),
     ),
@@ -268,8 +308,11 @@ RULES = (
             _reg("93.1", "sections 93.1(14), 93.4(f) and 93.6(1)(f)"),
             _guide("a2.4", "section 2.4, Table 6.e"),
         ),
-        groups=((_section_value(_DIRECTIONS, rf"\b{_NUMBER}[ \t]*{_DOSE_UNIT}\b"),),),
-        context="Verify the dose, frequency, target population and duration, if specified, against the licence.",
+        groups=((_section_value(_DIRECTIONS, _DOSE_VALUE, wrapped=True),),),
+        context=(
+            "The search stays within the directions block. Verify the dose, frequency, target "
+            "population and duration, if specified, against the licence."
+        ),
     ),
     Rule(
         id="CA-08",
@@ -291,7 +334,8 @@ RULES = (
             _guide("a2.4", "section 2.4, Table 6.h"),
         ),
         groups=((
-            rf"^[ \t]*{_CONTACT_HEADING}[ \t]*:?[ \t]*(?:\n[ \t]*)?(?:{_PHONE}|{_EMAIL}|{_WEBSITE})(?!\w)",
+            rf"^[ \t]*{_CONTACT_HEADING}[ \t]*:?[ \t]*(?:\n[ \t]*)?"
+            rf"(?:{_CONTACT_LABEL}[ \t]*:[ \t]*)?(?:{_PHONE}|{_EMAIL}|{_WEBSITE}){_CONTACT_END}",
         ),),
         context="Verify the responsible party and actual contact channel. A former-regime address may differ.",
     ),
@@ -324,6 +368,7 @@ RULES = (
             _guide("a5.1", "sections 5.1 to 5.3"),
         ),
         context="Do not infer eligibility from product wording alone. Small-package placement is a separate check.",
+        priority_manual=True,
     ),
     Rule(
         id="CA-12",
