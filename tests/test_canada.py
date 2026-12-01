@@ -76,7 +76,9 @@ def test_recognized_expiry_date_forms(expiry):
     assert statuses(f"Expiry: {expiry}")["CA-05"] == "present"
 
 
-@pytest.mark.parametrize("lot_heading", ["Lot No.:", "Lot", "N\u00b0 de lot :"])
+@pytest.mark.parametrize(
+    "lot_heading", ["Lot No.:", "Lot", "N\u00b0 de lot :", "Lot Number / Num\u00e9ro de lot:"]
+)
 def test_wrapped_lot_codes_preserve_both_evidence_lines(lot_heading):
     text = f"{lot_heading}\n  QA-7"
     finding = next(finding for finding in evaluate(text, RULES) if finding.rule.id == "CA-04")
@@ -209,7 +211,8 @@ def test_navigation_cannot_supply_an_ingredient_name(note):
     [("Vitamin C 100 mg per kg of product", 2), ("Vitamin C 100 mg/kg", 2),
      ("Vitamin C 100 mg per 100 mL", 2), ("Vitamin C 100 mg\nper 100 mL", 3),
      ("Vitamine C 100 mg par kg de produit", 2), ("Vitamin C 10% w/w", 2),
-     ("Vitamin C 100 mg per kilogram of product", 2)],
+     ("Vitamin C 100 mg per kilogram of product", 2), ("Vitamin C 20 mg in each 1 mL", 2),
+     ("Vitamin C 20 mg\nin each 1 mL", 3), ("Vitamine C 20 mg dans chaque 1 mL", 2)],
 )
 def test_concentration_only_ingredient_amount_needs_review(entry, last_line):
     text = f"Medicinal ingredients\n{entry}"
@@ -353,6 +356,22 @@ def test_net_amount_uses_complete_quantity_and_preserves_evidence(text, expected
 
 @pytest.mark.parametrize(
     "text",
+    ["Front panel:\n120 mL\n(0 fl oz)", "Net volume: 120 mL\n(-4 fl oz)",
+     "Net volume: 120 mL\n(\u22124 fl oz)", "Net volume: 120 mL\n(0 fl oz",
+     "Net volume: 120 mL\n(1/0 fl oz)"],
+)
+def test_invalid_wrapped_net_equivalents_cannot_leave_a_positive_prefix(text):
+    assert statuses(text)["CA-03"] == "missing"
+
+
+def test_valid_wrapped_net_equivalent_preserves_the_complete_evidence_range():
+    text = "Face avant / Front panel:\n120 mL\n(4 fl oz)"
+    finding = next(finding for finding in evaluate(text, RULES) if finding.rule.id == "CA-03")
+    assert (finding.status, finding.line_ranges) == ("present", ((2, 3),))
+
+
+@pytest.mark.parametrize(
+    "text",
     [
         "Lot No. available on request",
         "Lot: pending",
@@ -361,6 +380,8 @@ def test_net_amount_uses_complete_quantity_and_preserves_evidence(text, expected
         "Lot: see bottom of bottle",
         "Lot : voir sous le flacon",
         "Lot: code to be printed",
+        "Lot: PLACEHOLDER",
+        "Lot Number / Num\u00e9ro de lot: PLACEHOLDER",
     ],
 )
 def test_lot_placeholders_need_manual_review(text):
@@ -368,9 +389,16 @@ def test_lot_placeholders_need_manual_review(text):
     assert (finding.status, finding.line_ranges) == ("review", ((1, 1),))
 
 
-@pytest.mark.parametrize("text", ["Lot number QA-7", "(L) 8089A", "N\u00b0 de lot ABC", "Lot TBD-42"])
+@pytest.mark.parametrize(
+    "text", ["Lot number QA-7", "(L) 8089A", "N\u00b0 de lot ABC", "Lot TBD-42",
+             "Lot Number / Num\u00e9ro de lot: QA-7", "Num\u00e9ro de lot | Lot Number : A17"]
+)
 def test_lot_code_remains_detectable(text):
     assert statuses(text)["CA-04"] == "present"
+
+
+def test_bilingual_lot_heading_without_a_value_is_missing():
+    assert statuses("Lot Number / Num\u00e9ro de lot:\nExpiry: 2029-09")["CA-04"] == "missing"
 
 
 def test_lot_code_takes_precedence_over_placeholder():
@@ -477,7 +505,10 @@ def test_affirmative_recommendation_wins_after_modal_negation():
     "directions",
     ["Mix 250 mL water with product before consumption.", "Mix 250 mL of cold water with the powder.",
      "Use 1 cup of juice to mix the powder.", "M\u00e9langez 250 mL d'eau avec le produit.",
-     "Dissolvez le produit dans 250 mL de lait."],
+     "Dissolvez le produit dans 250 mL de lait.", "Mix 250 mL of room-temperature water with the powder.",
+     "Mix 250 mL of sparkling water with the powder.", "Mix 250 mL with the powder.",
+     "M\u00e9langez 2 cuill\u00e8res \u00e0 th\u00e9 d'eau avec le produit.",
+     "M\u00e9langez 2 cuill\u00e8res \u00e0 soupe de lait avec la poudre."],
 )
 def test_vehicle_amounts_cannot_supply_a_product_dose(directions):
     assert statuses(f"Directions: {directions}")["CA-07"] == "review"
@@ -488,6 +519,8 @@ def test_vehicle_amounts_cannot_supply_a_product_dose(directions):
     [("Directions:\nMix 1 scoop of this product\nwith 250 mL water.", 2),
      ("Directions:\nMix 250 mL water with\n5 mL of product.", 3),
      ("Directions:\nTake 2 capsules\nwith 250 mL of water.", 2),
+     ("Directions:\nMix 1 scoop of the powder\nwith 250 mL of sparkling water.", 2),
+     ("Mode d'emploi :\nM\u00e9langez 1 cuill\u00e8re \u00e0 th\u00e9 de ce produit\navec de l'eau.", 2),
      ("Directions: Take 5 mL of milk thistle tincture.", 1),
      ("Directions: Take 5 mL water-soluble extract.", 1)],
 )

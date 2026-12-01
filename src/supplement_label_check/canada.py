@@ -69,7 +69,8 @@ _DOSE_RANGE = (
     rf"(?P<upper>{_QUANTITY_VALUE}))?"
 )
 _DOSE_UNIT = (
-    rf"(?:{_COUNT_UNIT}|{_WEIGHT_OR_VOLUME}|tsp|tbsp|teaspoons?|tablespoons?|cuill[èe]res?|"
+    rf"(?:{_COUNT_UNIT}|{_WEIGHT_OR_VOLUME}|tsp|tbsp|teaspoons?|tablespoons?|"
+    r"cuill[èe]res?(?:[ \t]+[àa][ \t]+(?:th[ée]|caf[ée]|soupe))?|"
     r"cups?|tasses?|scoops?|mesurettes?)"
 )
 _AMOUNT_UNIT = rf"(?:{_WEIGHT_OR_VOLUME}|i\.?u\.?|u\.?i\.?|cfu|ufc|ppm|ppb|%)"
@@ -77,9 +78,12 @@ _EXPIRY_HEADING = (
     r"(?:exp\.?|expir(?:y(?:[ \t]+date)?|ation(?:[ \t]+date)?|es)|"
     r"date[ \t]+(?:de[ \t]+p[ée]remption|d['’]expiration)|p[ée]remption)"
 )
-_LOT_HEADING = r"(?:lot(?:[ \t]+(?:number|no\.?|n[°º]))?|\(L\)|n[°ºo][ \t]+de[ \t]+lot)"
+_LOT = (
+    r"lot(?:[ \t]+(?:number|no\.?|n[°º]))?|\(L\)",
+    r"(?:n[°ºo]\.?|num[ée]ro)[ \t]+de[ \t]+lot",
+)
 _LOT_VALUE = r"[A-Z0-9]+(?:[-._/]+[A-Z0-9]+)*"
-_LOT_PLACEHOLDER = r"(?:pending|tbd|n/a|unknown|unassigned|inconnue?)"
+_LOT_PLACEHOLDER = r"(?:pending|placeholder|tbd|n/a|unknown|unassigned|inconnue?)"
 _LOT_LABEL_FRAGMENT = r"(?:number|no|n[°º])"
 _MONTH_NAMES = (
     r"ja|jan(?:uary|vier)?",
@@ -183,6 +187,7 @@ def _panel_heading(heading: tuple[str, str]) -> str:
 _FRONT_HEADING = _panel_heading(_FRONT_PANEL)
 _NON_FRONT_HEADING = _panel_heading(_NON_FRONT_PANEL)
 _CONTACT_HEADING = _bilingual_heading(_CONTACT)
+_LOT_HEADING = _bilingual_heading(_LOT)
 _USES_BOUNDARY = rf"{_bilingual_heading(_USES)}(?=[ \t]*(?:\([^\n)]*\)[ \t]*)?(?:[:/|–—-]|$))"
 _BODY_HEADING = (
     rf"(?:{_section_items(_MEDICINAL, _NON_MEDICINAL, _OTHER_INGREDIENTS, _NUTRITION, _DIRECTIONS, _STORAGE)}|"
@@ -202,11 +207,14 @@ _PANEL_BOUNDARY = re.compile(
     rf"{_BODY_HEADING}(?=[ \t:/|?(]|$))",
     _FLAGS,
 )
-_NET_VALUE = rf"{_NUMBER}[ \t]*(?:{_COUNT_UNIT}|{_WEIGHT_OR_VOLUME})\b"
+_NET_MEASURE = rf"(?:{_COUNT_UNIT}|{_WEIGHT_OR_VOLUME})\b"
+_NET_EQUIVALENT_VALUE = rf"{_QUANTITY_VALUE}[ \t]*{_NET_MEASURE}"
 _NET_ALTERNATE = (
-    rf"(?:[ \t]*\([ \t]*{_NET_VALUE}\.?[ \t]*\)|"
-    rf"[ \t]*/[ \t]*(?:{_NET_VALUE}|{_COUNT_UNIT}\b))"
+    rf"(?:{_QUANTITY_SPACE}(?P<parenthesized>\()|[ \t]*/)[ \t]*"
+    rf"(?:(?P<alternate>{_QUANTITY_VALUE})[ \t]*{_NET_MEASURE}|(?(parenthesized)(?!)|{_COUNT_UNIT}\b))"
+    rf"(?(parenthesized)\.?[ \t]*\))"
 )
+_WRAPPED_NET_ALTERNATE = rf"\n[ \t]*\([ \t]*{_NET_EQUIVALENT_VALUE}"
 _CONTINUATION_SPACE = r"(?:[ \t]+|[ \t]*\n[ \t]*)"
 _PER_UNIT_CONTINUATION = (
     rf"\n[ \t]*(?:\([ \t]*)?(?:/|(?:per|par|for[ \t]+each|pour[ \t]+chaque)\b)"
@@ -214,8 +222,8 @@ _PER_UNIT_CONTINUATION = (
     rf"(?:dosage[ \t]+units?|servings?|portions?|unit[ée]s?|days?|jours?|{_COUNT_UNIT}|{_WEIGHT_OR_VOLUME})\b"
 )
 _NET_DECLARATION = (
-    rf"(?P<quantity>{_NET_VALUE}{_NET_ALTERNATE}?)(?:[ \t]*{_PACKAGE_REFERENCE})?"
-    rf"[ \t]*\.?[ \t]*$(?!{_PER_UNIT_CONTINUATION})"
+    rf"(?P<quantity>{_NUMBER})[ \t]*{_NET_MEASURE}(?:{_NET_ALTERNATE})?"
+    rf"(?:[ \t]*{_PACKAGE_REFERENCE})?[ \t]*\.?[ \t]*$(?!{_PER_UNIT_CONTINUATION}|{_WRAPPED_NET_ALTERNATE})"
 )
 _EXPLICIT_NET_AMOUNT = re.compile(
     rf"^[ \t]*{_bilingual_heading(_NET_HEADING)}"
@@ -229,6 +237,7 @@ _LOT_DECLARATION = re.compile(
     rf"(?P<value>[^ \t\n][^\n]*)$",
     _FLAGS,
 )
+_LOT_WITHOUT_VALUE = re.compile(rf"^[ \t]*{_LOT_HEADING}[ \t.:]*$", _FLAGS)
 _EXPIRY_DECLARATION = re.compile(
     rf"(?<!\w){_EXPIRY_HEADING}[ \t]*:?[- \t]*(?:{_FIELD_BREAK})?"
     rf"(?P<value>{_EXPIRY_VALUE})(?=[ \t]*(?:[.,;)](?=[ \t]|$)|$))",
@@ -244,7 +253,8 @@ _CONCENTRATION_MEASURE = (
 )
 _CONCENTRATION_BASIS = (
     rf"{_QUANTITY_SPACE}(?:\([ \t]*)?(?:(?:/|(?:per|par|in|dans)\b)[ \t]*"
-    rf"(?:{_NUMBER}[ \t]*)?{_CONCENTRATION_MEASURE}\b|[wmv][ \t]*/[ \t]*[wmv]\b)"
+    rf"(?:(?:each|every|chaque)[ \t]+)?(?:{_NUMBER}[ \t]*)?{_CONCENTRATION_MEASURE}\b|"
+    rf"[wmv][ \t]*/[ \t]*[wmv]\b)"
 )
 _INGREDIENT_AMOUNT = re.compile(
     rf"{_QUANTITY_TOKEN}{_QUANTITY_UNIT_GAP}(?P<ingredient_unit>{_AMOUNT_UNIT})(?!\w|{_PACKAGE_QUALIFIER})"
@@ -264,14 +274,15 @@ _INGREDIENT_NAVIGATION = re.compile(
 )
 _DOSE_VEHICLE = re.compile(
     rf"{_QUANTITY_SPACE}(?:(?:of|de|du|des)[ \t]+)?(?:[dl]['’])?"
-    r"(?:(?:cold|warm|hot|plain|fresh|froide?|chaude?|ti[èe]de)[ \t]+)?"
+    r"(?:(?:cold|warm|hot|plain|fresh|sparkling|still|carbonated|distilled|filtered|lukewarm|"
+    r"room[-‑ \t]+temperature|froide?|chaude?|ti[èe]de)[ \t]+){0,2}"
     r"(?:water(?![-‑])|milk(?![ \t-]+thistle\b)|juice|broth|yogurt|diluent|solvent|carrier|"
     r"eau|lait|jus|bouillon|yogourt|diluant|solvant)\b",
     _FLAGS,
 )
 _DOSE_PRODUCT = re.compile(
-    rf"{_QUANTITY_SPACE}(?:of[ \t]+(?:(?:this|the)[ \t]+)?|de[ \t]+(?:ce[ \t]+)?|du[ \t]+)?"
-    r"(?:product|supplement|produit|suppl[ée]ment)\b",
+    rf"{_QUANTITY_SPACE}(?:(?:of|de|du)[ \t]+)?(?:(?:this|the|ce|cette|le|la)[ \t]+)?"
+    r"(?:product|supplement|produit|suppl[ée]ment|powder|poudre|tincture|teinture|extract|extrait)\b",
     _FLAGS,
 )
 _DOSE_NEGATION = re.compile(
@@ -284,15 +295,16 @@ _DOSE_NEGATION = re.compile(
     r"(?:cesser|cessez|[ée]viter|[ée]vitez)[ \t\n]+de[ \t\n]+(?:prendre|utiliser|donner|consommer))\b",
     _FLAGS,
 )
+_MIXING_VERBS = r"(?:mix|dissolve|dilute|reconstitute|m[ée]langer|m[ée]langez|dissoudre|dissolvez|diluer|diluez)"
 _DOSE_ACTION = re.compile(
     r"\A[ \t\n]*(?:(?:if|when|to|si|lorsque|pour|afin[ \t]+de)\b[^,\n]*,[ \t\n]*)?"
     r"(?:(?:for[ \t]+|pour[ \t]+)?(?:les[ \t]+)?(?:adults?|adultes?|children|enfants?|adolescents?)"
     r"(?:[ \t]*[:,][ \t\n]*|[ \t\n]+))?"
     r"(?:(?:should|must|may|can|doit|doivent|devrait|devraient|peut|peuvent)[ \t\n]+)?"
-    r"(?:take|use|swallow|chew|drink|apply|administer|give|dissolve|mix|consume|"
+    r"(?P<verb>take|use|swallow|chew|drink|apply|administer|give|consume|"
     r"prendre|prenez|utiliser|utilisez|avaler|avalez|m[âa]cher|m[âa]chez|boire|buvez|"
     r"appliquer|appliquez|administrer|administrez|consommer|consommez|"
-    r"m[ée]langer|m[ée]langez|dissoudre|dissolvez)\b"
+    rf"{_MIXING_VERBS})\b"
     r"(?:[ \t\n]+(?:about|approximately|environ|orally|by mouth|par voie orale|a dose of|une dose de))?"
     r"[ \t\n]*\Z",
     _FLAGS,
@@ -315,10 +327,16 @@ def _front_segments(text: str) -> Iterator[tuple[int, int, bool]]:
         yield start, len(text), labelled
 
 
+def _normalize_fraction_spacing(quantity: str) -> str:
+    return re.sub(r"[ \t\n]*([/⁄])[ \t\n]*", r"\1", quantity)
+
+
 def _first_positive_amount(matches: Iterator[re.Match[str]]) -> Optional[re.Match[str]]:
     for match in matches:
-        quantities = re.findall(_NUMBER, match["quantity"])
-        if all(is_positive_quantity(quantity) for quantity in quantities):
+        alternate = match["alternate"]
+        if is_positive_quantity(match["quantity"]) and (
+            alternate is None or is_positive_quantity(_normalize_fraction_spacing(alternate))
+        ):
             return match
     return None
 
@@ -345,7 +363,8 @@ def _lot_number_cue(text: str) -> tuple[str, tuple[Span, ...]]:
     ambiguous = None
     for declaration in _LOT_DECLARATION.finditer(text):
         value = declaration["value"].strip().removesuffix(".")
-        if not value.strip(" \t.:-–") or re.fullmatch(_LOT_LABEL_FRAGMENT, value, _FLAGS):
+        if (_LOT_WITHOUT_VALUE.fullmatch(declaration.group()) or not value.strip(" \t.:-–")
+                or re.fullmatch(_LOT_LABEL_FRAGMENT, value, _FLAGS)):
             continue
         if re.fullmatch(_LOT_VALUE, value, _FLAGS) and not re.fullmatch(_LOT_PLACEHOLDER, value, _FLAGS):
             return "present", (declaration.span(),)
@@ -416,12 +435,12 @@ _INGREDIENT_BLOCK = _wrapped_block(_MEDICINAL)
 def _validated_amounts(matches: Iterator[re.Match[str]]) -> Iterator[tuple[re.Match[str], bool]]:
     """Yield positive amount matches and whether a range needs interpretation."""
     for amount in matches:
-        quantity = re.sub(r"[ \t\n]*([/⁄])[ \t\n]*", r"\1", amount["quantity"])
+        quantity = _normalize_fraction_spacing(amount["quantity"])
         if not is_positive_quantity(quantity):
             continue
         upper = amount["upper"] if "upper" in amount.re.groupindex else None
         if upper is not None:
-            upper = re.sub(r"[ \t\n]*([/⁄])[ \t\n]*", r"\1", upper)
+            upper = _normalize_fraction_spacing(upper)
             if not is_positive_quantity(upper):
                 continue
             low, high = quantity_value(quantity), quantity_value(upper)
@@ -467,6 +486,7 @@ def _direction_cue(text: str) -> tuple[str, tuple[Span, ...]]:
         previous_end = body_start
         negated = False
         action_seen = False
+        mixing = False
         for amount, unresolved_range in _validated_amounts(_DOSE_AMOUNT.finditer(text, body_start, body_end)):
             clauses = _CLAUSE_END.split(text[previous_end:amount.start()])
             owner = clauses[-1]
@@ -474,10 +494,17 @@ def _direction_cue(text: str) -> tuple[str, tuple[Span, ...]]:
             direct_amount = previous_end == body_start and len(clauses) == 1 and _BARE_DOSE_PREFIX.fullmatch(owner)
             action = _DOSE_ACTION.search(owner)
             action_seen = (action_seen and len(clauses) == 1) or bool(action)
+            if action:
+                mixing = bool(re.fullmatch(_MIXING_VERBS, action["verb"], _FLAGS))
+            elif len(clauses) > 1:
+                mixing = False
             vehicle = _DOSE_VEHICLE.match(text, amount.end(), body_end)
-            followup_product = action_seen and _DOSE_PRODUCT.match(text, amount.end(), body_end)
+            product = _DOSE_PRODUCT.match(text, amount.end(), body_end)
+            followup_product = action_seen and product
             span = (block.start(), vehicle.end() if vehicle else amount.end())
-            if not (negated or unresolved_range or vehicle) and (direct_amount or action or followup_product):
+            if not (negated or unresolved_range or vehicle or (mixing and not product)) and (
+                direct_amount or action or followup_product
+            ):
                 return "present", (span,)
             if ambiguous is None:
                 ambiguous = span
