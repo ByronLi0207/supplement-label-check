@@ -1,7 +1,8 @@
 """Selected text checks and review items for U.S. retail dietary supplements."""
 
+from fractions import Fraction
 import re
-from typing import Iterator
+from typing import Iterator, Optional
 
 from .rules import Rule, Source
 from .transcript import FRONT_PANEL, OTHER_PANELS, is_positive_quantity, quantity_value
@@ -59,14 +60,34 @@ _FORM = (
 _SCOOP = r"(?:(?:level|rounded|heaped|heaping)[ \t]+)?scoops?"
 _COUNT_SERVING_UNIT = re.compile(rf"(?:{_FORM}|{_SCOOP}|drops?)", re.IGNORECASE)
 _FLUID_OUNCE = r"(?:fl(?:uid)?\.?[ \t]*oz\.?|fluid[ \t]+ounces?)"
-_SERVING_UNIT = (
-    rf"(?:{_FORM}|{_SCOOP}|drops?|"
-    rf"(?:tea|table)spoons?(?:fuls?)?|tsp\.?|tbsp\.?|mL|grams?|g|{_FLUID_OUNCE})"
-)
 _WEIGHT_UNIT = r"(?:oz\.?|ounces?|lb\.?|pounds?|g|kg|grams?|kilograms?)"
 _METRIC_VOLUME = r"(?:mL|L|milliliters?|liters?)"
 _CUSTOMARY_VOLUME = rf"(?:{_FLUID_OUNCE}|qt\.?|quarts?|pt\.?|pints?|gal\.?|gallons?)"
 _VOLUME_UNIT = rf"(?:{_METRIC_VOLUME}|{_CUSTOMARY_VOLUME})"
+_TEASPOON = r"(?:tsp\.?|teaspoons?(?:fuls?)?)"
+_TABLESPOON = r"(?:tbsp\.?|tablespoons?(?:fuls?)?)"
+_SMALL_WEIGHT = r"(?:mg|milligrams?|mcg|[µμ]g|micrograms?)"
+_SERVING_UNIT = rf"(?:{_FORM}|{_SCOOP}|drops?|{_TEASPOON}|{_TABLESPOON}|{_WEIGHT_UNIT}|{_SMALL_WEIGHT}|{_VOLUME_UNIT})"
+# Scales convert to grams or milliliters. NIST SP 811 Appendix B.8 supplies
+# customary mass and volume factors:
+# https://nvlpubs.nist.gov/nistpubs/Legacy/SP/nistspecialpublication811e2008.pdf
+# Nutrition-labeling spoon equivalents follow 21 CFR 101.9(b)(5)(viii).
+_SERVING_SCALES = (
+    ("mass", r"g|grams?", Fraction(1)),
+    ("mass", r"mg|milligrams?", Fraction("0.001")),
+    ("mass", r"mcg|[µμ]g|micrograms?", Fraction("0.000001")),
+    ("mass", r"kg|kilograms?", Fraction(1000)),
+    ("mass", r"oz\.?|ounces?", Fraction("28.34952")),
+    ("mass", r"lb\.?|pounds?", Fraction("453.5924")),
+    ("volume", r"mL|milliliters?", Fraction(1)),
+    ("volume", r"L|liters?", Fraction(1000)),
+    ("volume", _TEASPOON, Fraction(5)),
+    ("volume", _TABLESPOON, Fraction(15)),
+    ("volume", _FLUID_OUNCE, Fraction("29.57353")),
+    ("volume", r"pt\.?|pints?", Fraction("473.1765")),
+    ("volume", r"qt\.?|quarts?", Fraction("946.3529")),
+    ("volume", r"gal\.?|gallons?", Fraction("3785.412")),
+)
 _COUNT_UNIT = rf"(?:{_FORM}|counts?|ct\.?)"
 _NET_WEIGHT = r"net[ \t]+(?:wt\.?|weight)"
 _NET_PREFIX = rf"(?:{_NET_WEIGHT}|net(?:[ \t]+(?:contents?|quantity(?:[ \t]+of[ \t]+contents)?))?)"
@@ -87,10 +108,14 @@ _PACKAGE_WORDING = (
     r"(?:bottles?|containers?|packages?|packets?|pouch(?:es)?|box(?:es)?|jars?)\b"
 )
 _PACKAGE_QUALIFIER = rf"(?:[ \t]*\n[ \t]*|[ \t]+){_PACKAGE_WORDING}"
+_WRAPPED_NET_MEASURE = (
+    rf"\n[ \t]*\([ \t]*(?:\n[ \t]*)?"
+    rf"(?:[+\-−]?[ \t]*[0-9.¼½¾⅓⅔⅛⅜⅝⅞]|[^\n)]*\b{_SECOND_UNIT}\b)"
+)
 _NET_END = (
     rf"(?:{_PACKAGE_QUALIFIER})?[ \t]*\.?[ \t]*(?=$|[;|])"
     rf"(?!(?:[;|\n][ \t]*)+(?:\([ \t\n]*)?{_PER_DOSE})"
-    rf"(?!\n[ \t]*\([ \t]*{_NUMBER}[ \t]*{_SECOND_UNIT}\b)"
+    rf"(?!{_WRAPPED_NET_MEASURE})"
 )
 _LINE_FLAGS = re.IGNORECASE | re.MULTILINE
 _EXPLICIT_NET = re.compile(
@@ -152,14 +177,11 @@ _FACTS_TITLE = re.compile(
     _LINE_FLAGS,
 )
 _ROW_START = r"(?:^|[:;|])[ \t]*"
-_FACTS_END = re.compile(
-    rf"{_ROW_START}(?:{_BODY_BOUNDARY}|{_FRONT_MARKER}|{_INGREDIENTS_WITH_TEXT})", _LINE_FLAGS,
-)
 _APPROXIMATE = r"(?:(?:about|approx(?:imately)?\.?)[ \t]+)?"
 _SERVING_EQUIVALENT = (
     rf"(?:[ \t]*(?:\n[ \t]*)?(?P<parenthesis>\()[ \t]*|[ \t]*/[ \t]*)"
     rf"{_APPROXIMATE}(?P<secondary>{_NUMBER})[ \t]*"
-    rf"(?P<secondary_unit>{_SECOND_UNIT}|{_SERVING_UNIT}|mcg|[µμ]g|micrograms?)\b\.?"
+    rf"(?P<secondary_unit>{_SERVING_UNIT})\b\.?"
     r"(?(parenthesis)[ \t]*\))"
 )
 _NEXT_FACTS_ROW = r"(?:(?:servings|servs\.?)[ \t]+per[ \t]+container|amount[ \t]+per)\b"
@@ -175,6 +197,21 @@ _SERVING_SIZE = re.compile(
 _INGREDIENT_COLUMN = r"(?:dietary[ \t]+)?(?:ingredients?|nutrients?)"
 _DV_COLUMN = r"(?:%|percent)[ \t]*(?:of[ \t]+)?(?:daily[ \t]+value|dv)(?:[ \t]*\([ \t]*dv[ \t]*\))?"
 _COLUMN_SEPARATOR = r"(?:[ \t]+|[ \t]*[|;][ \t]*)"
+_FACTS_NUTRIENT_ROW = (
+    rf"[^,\n;|]+(?:\n[ \t]*)?\b{_NUMBER}[ \t]*(?:(?:{_SECOND_UNIT}|{_SMALL_WEIGHT}|IU)\b|%(?=[\s;|]|$))"
+)
+_FACTS_COLUMN_START = (
+    rf"(?:{_SERVING_LABEL}|{_NEXT_FACTS_ROW}|each[ \t]+|{_INGREDIENT_COLUMN}\b|"
+    rf"{_DV_COLUMN}|{_FACTS_NUTRIENT_ROW})"
+)
+_WRAPPED_INGREDIENTS_LIST = (
+    rf"{_INGREDIENT_SECTION}[ \t]*:[ \t]*(?:\n[ \t]*)+"
+    rf"(?![ \t]*{_FACTS_COLUMN_START})[^\s:;|]"
+)
+_FACTS_END = re.compile(
+    rf"{_ROW_START}(?:{_BODY_BOUNDARY}|{_FRONT_MARKER}|{_INGREDIENTS_WITH_TEXT}|{_WRAPPED_INGREDIENTS_LIST})",
+    _LINE_FLAGS,
+)
 _AMOUNT_HEADING = re.compile(
     rf"{_ROW_START}(?:{_INGREDIENT_COLUMN}{_COLUMN_SEPARATOR})?{_AMOUNT_LABEL}\b[ \t]*:?"
     rf"(?:{_COLUMN_SEPARATOR}{_DV_COLUMN}[ \t]*[*†‡]?)?[ \t]*(?=$|[;|])",
@@ -343,13 +380,33 @@ def _serving_equivalent_conflicts(match: re.Match) -> bool:
         return False
     primary_unit = _count_serving_unit(match["serving_unit"])
     secondary_unit = _count_serving_unit(match["secondary_unit"])
-    if not primary_unit or not secondary_unit:
-        return False
-    if primary_unit != secondary_unit:
-        return "packet" not in (primary_unit, secondary_unit)
     primary = quantity_value(match["quantity"].replace(",", ""))
     secondary = quantity_value(match["secondary"].replace(",", ""))
-    return primary is None or secondary is None or primary != secondary
+    if primary_unit and secondary_unit:
+        if primary_unit != secondary_unit:
+            return "packet" not in (primary_unit, secondary_unit)
+        return primary is None or secondary is None or primary != secondary
+
+    primary_measure = _serving_measure(match["serving_unit"])
+    secondary_measure = _serving_measure(match["secondary_unit"])
+    if primary_measure is None or secondary_measure is None or primary_measure[0] != secondary_measure[0]:
+        return False
+    if primary is None or secondary is None:
+        return True
+    if primary_measure[1] == secondary_measure[1]:
+        return primary != secondary
+    converted_primary = primary * primary_measure[1]
+    converted_secondary = secondary * secondary_measure[1]
+    # A 5% allowance screens for clear cross-unit conflicts while preserving
+    # common rounded equivalents. It is a heuristic, not a regulatory tolerance.
+    return abs(converted_primary - converted_secondary) * 20 > max(converted_primary, converted_secondary)
+
+
+def _serving_measure(unit: str) -> Optional[tuple[str, Fraction]]:
+    for dimension, aliases, scale in _SERVING_SCALES:
+        if re.fullmatch(aliases, unit, re.IGNORECASE):
+            return dimension, scale
+    return None
 
 
 def _match_facts_cue(text: str, cue: re.Pattern) -> tuple[str, tuple[tuple[int, int], ...]]:
@@ -381,7 +438,10 @@ def _contact_key(match: re.Match) -> tuple[str, str]:
         return "phone", re.sub(r"\D", "", match.group())[-10:]
     if match["international"]:
         return "phone", re.sub(r"\D", "", match.group())
-    return "address", " ".join(match.group().casefold().split())
+    address = match.group().casefold()
+    address = re.sub(r"\bp\.?[ \t]*o\.?(?=[ \t]+box\b)", "po", address)
+    address = re.sub(r"[.,]", " ", address)
+    return "address", " ".join(address.split())
 
 
 def _referenced_contact(clause: str, preceding: str) -> tuple[str, str]:
