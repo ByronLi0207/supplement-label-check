@@ -26,6 +26,7 @@ class Rule:
     groups: tuple[tuple[str, ...], ...] = ()
     context: str = ""
     matcher: Optional[ContextMatcher] = None
+    priority_manual: bool = False
 
 
 @dataclass(frozen=True)

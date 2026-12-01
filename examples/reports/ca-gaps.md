@@ -8,6 +8,11 @@ Comparison basis: selected amended federal label requirements. Review the transi
 
 Cue found: 0 | Cue not found: 9 | Manual review: 13
 
+## Check applicability first
+
+- [CA-01 | Applicable labelling version and transition](#rule-ca-01)
+- [CA-11 | Product Facts Table applicability and exemptions](#rule-ca-11)
+
 ## Follow-up at a glance
 
 - [CA-02 | Product number](#rule-ca-02) **Cue not found.** Look for an NPN or a DIN-HM prefix followed by an eight-digit identifier.
@@ -19,6 +24,10 @@ Cue found: 0 | Cue not found: 9 | Manual review: 13
 - [CA-08 | Non-medicinal ingredient list](#rule-ca-08) **Cue not found.** Look for a non-medicinal ingredient heading and some text under it.
 - [CA-09 | Contact details cue](#rule-ca-09) **Cue not found.** Look for a phone, email or website next to a Questions or contact heading.
 - [CA-22 | Recommended use text cue](#rule-ca-22) **Cue not found.** Look for labelled use or purpose text, or a common English or French benefit phrase.
+
+## Manual check index
+
+[CA-10 | Required English and French information](#rule-ca-10) · [CA-12 | Principal display panel and responsible party](#rule-ca-12) · [CA-13 | Specialized products and licensed claims](#rule-ca-13) · [CA-14 | All medicinal ingredients and source material](#rule-ca-14) · [CA-15 | Allergens, gluten and sulphites](#rule-ca-15) · [CA-16 | Aspartame and mercury declarations](#rule-ca-16) · [CA-17 | Recommended use, route, duration and storage](#rule-ca-17) · [CA-18 | Risk information](#rule-ca-18) · [CA-19 | Artwork, label locations and space flexibilities](#rule-ca-19) · [CA-20 | Security packaging and special container warnings](#rule-ca-20) · [CA-21 | Former-regime label content](#rule-ca-21)
 
 ## Result guide
 
@@ -65,7 +74,7 @@ Verify the identifier and its correspondence to the product in the official lice
 
 Look for a count or a weight or volume declaration for the immediate container.
 
-A standalone quantity needs an explicit front-panel marker or product-number context. Verify that the amount refers to the whole container and appears on the correct panel.
+The earliest qualifying declaration is shown. A standalone quantity needs evidence of front-panel context. A named net declaration is detectable on any panel. Verify its placement and that it refers to the whole container.
 
 - [Natural Health Products Regulations, section 93(e)](https://laws-lois.justice.gc.ca/eng/regulations/SOR-2003-196/FullText.html#s-93) (accessed 2026-12-01)
 - [Health Canada labelling guidance, section 2.1, Tables 2 and 3](https://www.canada.ca/en/health-canada/services/drugs-health-products/natural-non-prescription/legislation-guidelines/guidance-documents/labelling.html#a2.1) (accessed 2026-12-01)
@@ -104,7 +113,7 @@ Confirm the actual date, any full-month translations and the date printed on the
 
 Look for a medicinal-ingredient heading and a quantitative entry.
 
-The search ends at the next recognized heading or blank line. Review homeopathic and other specialized dosage or potency declarations directly.
+The search ends at the next recognized section or panel heading or a blank line. Review homeopathic and other specialized dosage or potency declarations directly.
 
 - [Natural Health Products Regulations, sections 93.1(7), 93.4(c) and 93.6(1)(c)](https://laws-lois.justice.gc.ca/eng/regulations/SOR-2003-196/FullText.html#s-93.1) (accessed 2026-12-01)
 - [Health Canada labelling guidance, section 2.4, Table 6.b](https://www.canada.ca/en/health-canada/services/drugs-health-products/natural-non-prescription/legislation-guidelines/guidance-documents/labelling.html#a2.4) (accessed 2026-12-01)
@@ -117,7 +126,7 @@ The search ends at the next recognized heading or blank line. Review homeopathic
 
 Look for a directions or dose block with a numeric amount and a dosage unit.
 
-Verify the dose, frequency, target population and duration, if specified, against the licence.
+The search stays within the directions block. Verify the dose, frequency, target population and duration, if specified, against the licence.
 
 - [Natural Health Products Regulations, sections 93.1(14), 93.4(f) and 93.6(1)(f)](https://laws-lois.justice.gc.ca/eng/regulations/SOR-2003-196/FullText.html#s-93.1) (accessed 2026-12-01)
 - [Health Canada labelling guidance, section 2.4, Table 6.e](https://www.canada.ca/en/health-canada/services/drugs-health-products/natural-non-prescription/legislation-guidelines/guidance-documents/labelling.html#a2.4) (accessed 2026-12-01)

@@ -8,12 +8,20 @@ Comparison basis: selected federal requirements for a typical retail package. Re
 
 Cue found: 2 | Cue not found: 4 | Manual review: 11
 
+## Check applicability first
+
+- [US-FACTS-EXEMPTIONS | Nutrition exemptions and special formats](#rule-us-facts-exemptions)
+
 ## Follow-up at a glance
 
 - [US-IDENTITY | Statement of identity](#rule-us-identity) **Cue not found.** Look for a label line identifying the product as a dietary supplement or using a description of its dietary ingredient type or name with the word supplement.
 - [US-NET-QUANTITY | Net quantity of contents](#rule-us-net-quantity) **Cue not found.** Look for a count, weight, or volume declaration for the whole package.
 - [US-SERVING-SIZE | Serving size](#rule-us-serving-size) **Cue not found.** Look for a Serving Size declaration that gives a quantity and a unit suited to the dosage form.
 - [US-ADVERSE-EVENT-CONTACT | Domestic serious adverse event contact](#rule-us-adverse-event-contact) **Cue not found.** Look for a domestic phone or mailing address associated with adverse event reporting.
+
+## Manual check index
+
+[US-BUSINESS | Name and place of business](#rule-us-business) · [US-SERVINGS-PER-CONTAINER | Servings per container](#rule-us-servings-per-container) · [US-DECLARATIONS | Dietary ingredients and amounts](#rule-us-declarations) · [US-DAILY-VALUES | Daily Values and footnotes](#rule-us-daily-values) · [US-BLENDS-BOTANICALS | Proprietary blends and botanical declarations](#rule-us-blends-botanicals) · [US-OTHER-INGREDIENTS | Ingredient statement](#rule-us-other-ingredients) · [US-ALLERGENS | Major food allergen declarations](#rule-us-allergens) · [US-IRON-WARNING | Iron warning for applicable products](#rule-us-iron-warning) · [US-CLAIMS | Claims and associated disclosures](#rule-us-claims) · [US-PACKAGE-LAYOUT | Package presentation and language](#rule-us-package-layout)
 
 ## Result guide
 
@@ -44,7 +52,7 @@ The match is a wording cue. Check that the descriptor is appropriate and appears
 
 Look for a count, weight, or volume declaration for the whole package.
 
-Place an unqualified count or fluid-ounce declaration in the transcript preamble or under a front-panel heading. Check the actual package quantity, location and type size. For weight or measure, check both U.S. customary and metric declarations as applicable. The older FDA guide cites former 21 CFR 101.105, now 21 CFR 101.7.
+Put a bare count or fluid-ounce declaration before the first body section or under a front-panel heading. Weight without a net declaration needs review. Check the actual amount, placement, type size and required units. The older FDA guide cites former 21 CFR 101.105, now 21 CFR 101.7.
 
 - [21 CFR 101.7(a), (f)-(j)](https://www.ecfr.gov/current/title-21/chapter-I/subchapter-B/part-101/subpart-A/section-101.7) (accessed 2026-12-01)
 - [FDA Dietary Supplement Labeling Guide, Chapter III, questions 1-3, 9](https://www.fda.gov/food/dietary-supplements-guidance-documents-regulatory-information/dietary-supplement-labeling-guide-chapter-iii-net-quantity-contents) (accessed 2026-12-01)
@@ -72,7 +80,7 @@ First cue match at line 3
 
 Look for a Serving Size declaration that gives a quantity and a unit suited to the dosage form.
 
-Compare the amount against directions per eating occasion. Verify placement and whether any abbreviation is permitted for the specific package.
+The checker screens the first recognizable Supplement Facts section. Compare the amount against directions per eating occasion. Verify placement and whether any abbreviation is permitted for the specific package.
 
 - [21 CFR 101.36(b)(1)(i), (i)(2)](https://www.ecfr.gov/current/title-21/chapter-I/subchapter-B/part-101/subpart-C/section-101.36) (accessed 2026-12-01)
 - [21 CFR 101.12(b), Table 2 (Miscellaneous category)](https://www.ecfr.gov/current/title-21/chapter-I/subchapter-B/part-101/subpart-A/section-101.12) (accessed 2026-12-01)
@@ -86,7 +94,7 @@ Compare the amount against directions per eating occasion. Verify placement and 
 
 Look for Amount Per Serving or a heading that identifies the serving in terms of the product's form.
 
-Check that the heading matches the actual serving and that the label gives the required amounts per serving. Product-specific and package exceptions require review.
+The checker screens the first recognizable Supplement Facts section. Check that the heading matches the actual serving and that the label gives the required amounts per serving. Product-specific and package exceptions require review.
 
 First cue match at line 4
 
@@ -101,7 +109,7 @@ First cue match at line 4
 
 Look for a domestic phone or mailing address associated with adverse event reporting.
 
-FDA recommends stating the reporting purpose. A general contact needs review. Confirm that the number or full address is domestic, belongs to the responsible person and can receive serious adverse event reports.
+FDA recommends stating the reporting purpose. General contacts and contradictory or explicitly foreign reporting instructions need review. Confirm that the number or full address is domestic, belongs to the responsible person and can receive serious adverse event reports.
 
 - [21 U.S.C. 343(y)](https://uscode.house.gov/us/usc/t21/s343/) (accessed 2026-12-01)
 - [FDA adverse event labeling guidance, section III, questions 1-2](https://www.fda.gov/regulatory-information/search-fda-guidance-documents/guidance-industry-questions-and-answers-regarding-labeling-dietary-supplements-required-dietary) (accessed 2026-12-01)

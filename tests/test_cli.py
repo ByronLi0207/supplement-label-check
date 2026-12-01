@@ -152,3 +152,38 @@ def test_report_shows_multiline_evidence_in_both_formats(tmp_path):
     pdf = PdfReader(output / "report.pdf")
     pdf_text = "\n".join(page.extract_text() for page in pdf.pages)
     assert "First cue match at lines 1-2" in markdown and "First cue match at lines 1-2" in pdf_text
+
+
+@pytest.mark.parametrize(
+    ("market", "priority", "manual"),
+    [
+        ("ca", ("CA-01", "CA-11"), ("CA-10", "CA-19")),
+        ("us", ("US-FACTS-EXEMPTIONS",), ("US-BUSINESS", "US-PACKAGE-LAYOUT")),
+    ],
+)
+@pytest.mark.parametrize("fixture", ["complete", "gaps"])
+def test_report_prioritizes_applicability_and_links_other_manual_checks(
+    tmp_path, market, priority, manual, fixture,
+):
+    label = ROOT / "examples" / "inputs" / f"{market}-{fixture}.txt"
+    output = tmp_path / "reports"
+
+    run = run_cli(market, label, output)
+
+    assert run.returncode == 0, run.stderr
+    markdown = (output / "report.md").read_text(encoding="utf-8")
+    intro = markdown.split("## Findings", 1)[0]
+    applicability = intro.split("## Check applicability first", 1)[1].split("## ", 1)[0]
+    if fixture == "gaps":
+        assert intro.index("## Check applicability first") < intro.index("## Follow-up at a glance")
+    manual_index = intro.split("## Manual check index", 1)[1]
+    for rule_id in priority:
+        assert f"](#rule-{rule_id.lower()})" in applicability
+    for rule_id in manual:
+        assert f"](#rule-{rule_id.lower()})" in manual_index
+
+    first_page = PdfReader(output / "report.pdf").pages[0]
+    page_text = first_page.extract_text()
+    assert "Check applicability first" in page_text and "Manual check index" in page_text
+    assert all(rule_id in page_text for rule_id in priority + manual)
+    assert sum("/Dest" in ref.get_object() for ref in first_page["/Annots"]) >= len(priority + manual)

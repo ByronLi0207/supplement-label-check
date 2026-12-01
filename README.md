@@ -4,7 +4,9 @@ Supplement Label Check turns a plain-text Canadian natural health product or US 
 
 Use it to organize a draft label review before handing the label and product records to a qualified reviewer. Each finding shows what to check, the official source and date consulted, and line ranges for the first matching text cues. The checker runs locally after installation. It sends no label text across the network and does not copy label text into the reports.
 
-Open the fictional US gap report to see its first-page follow-up index and the source-linked findings. [Markdown report](examples/reports/us-gaps.md) · [PDF report](examples/reports/us-gaps.pdf)
+Preview the first page of the fictional US gap report. [Markdown report](examples/reports/us-gaps.md) · [Full PDF](examples/reports/us-gaps.pdf)
+
+![Page 1 of the fictional US gap report with linked applicability, follow-up and manual checks](examples/reports/us-gaps-preview.svg)
 
 ## Installation
 
@@ -20,7 +22,7 @@ In Windows PowerShell, activate with `.venv\Scripts\Activate.ps1`. Installation 
 
 ## Quick start
 
-Transcribe the packaging into a UTF-8 text file, preserving headings and line breaks. Start with the front panel and place headings such as `Front panel` and `Directions` on separate lines to give the quantity cues context. Include the text from all applicable panels and keep any artwork and licence documents for the human review. Canadian text may include English, French or both.
+Transcribe the packaging into a UTF-8 text file. Start with the front panel and mark each panel change on its own line, using headings such as `Front panel`, `Back panel`, `Side panel` or `Information panel`. Keep headings such as `Supplement Facts` and `Directions` with the text they introduce. Keep a wrapped ingredient or dose on adjacent lines within its section. Canadian text may include English, French or both. Preserve the separator when the label prints English and French headings together. Include all applicable panels and keep the artwork and licence documents for the human review.
 
 ```sh
 supplement-label-check ca examples/inputs/ca-gaps.txt --output-dir demo/ca-gaps
@@ -56,13 +58,17 @@ All four label transcripts are fictional and in English. The two cue-complete fi
 | Cue not found | The full text cue was missing from the transcript. Check the artwork, alternate wording and applicability before editing the label. |
 | Manual review | Context was ambiguous or the rule needs evidence from artwork, product records or market context. |
 
-The follow-up index lists missing and ambiguous cues before the full rule list. For example, the fictional US gap report directs the reviewer to the serving size declaration.
+Start with the applicability links, then use the follow-up index for missing or ambiguous cues and the manual index for artwork and records checks. Both indexes link to individual findings.
 
-> **US-SERVING-SIZE | Serving size**
->
-> **Cue not found.** Look for a Serving Size declaration that gives a quantity and a unit suited to the dosage form.
+In the fictional US gap example, the report finds the amount heading at line 4 and flags the missing serving size. Line numbers below are for reference.
 
-Use the rule ID to jump to the official source and follow-up details. Where text was found, the report gives the first matching line or span for each cue component. In the complete Canadian example, the ingredient heading and its quantity span lines 10–11. Send the report, transcript and original artwork together to support that review.
+```text
+3  Supplement Facts
+4  Amount Per Serving
+5  Magnesium (as magnesium citrate)    120 mg
+```
+
+The reviewer can use the line 4 reference to locate the panel and compare the serving size and per-serving amounts with the original artwork and product directions. The report gives the earliest qualifying line or span for each displayed cue. In the complete Canadian example, the ingredient heading and its quantity span lines 10–11. Send the report, transcript and original artwork together to support that review. [US serving size finding](examples/reports/us-gaps.md#rule-us-serving-size)
 
 ## Scope and limits
 
@@ -81,7 +87,7 @@ python -m pip install -e '.[dev]'
 sh scripts/check.sh
 ```
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for the rule and fixture update workflow. See the [proposal kit](proposal-kit/profile.md) for the accompanying freelance portfolio materials.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the rule and fixture update workflow. The [proposal kit](proposal-kit/profile.md) contains draft freelance business materials.
 
 ## Citation and license
 

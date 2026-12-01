@@ -1,2 +1,2 @@
 include CHANGELOG.md CITATION.cff CONTRIBUTING.md
-recursive-include examples *.md *.pdf *.py *.txt
+recursive-include examples *.md *.pdf *.py *.svg *.txt

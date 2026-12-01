@@ -138,6 +138,78 @@ def test_net_amount_and_ingredient_evidence_ranges_use_text_lines():
     assert by_id["CA-06"].line_ranges == ((3, 5),)
 
 
+@pytest.mark.parametrize(
+    "panel_heading",
+    ["Back panel:", "Side panel", "Information panel:", "Panneau arri\u00e8re:",
+     "Panneau lat\u00e9ral", "Panneau d\u2019information", "Back panel / Panneau arri\u00e8re:"],
+)
+def test_non_front_panel_ends_implicit_net_and_ingredient_context(panel_heading):
+    net_text = f"Front panel:\nNPN 00000000\n{panel_heading}\n2 capsules"
+    ingredient_text = f"Medicinal ingredients\nVitamin C\n{panel_heading}\n100 mg"
+    assert statuses(net_text)["CA-03"] == "missing"
+    assert statuses(ingredient_text)["CA-06"] == "missing"
+
+
+def test_explicit_net_declaration_on_back_does_not_supply_ingredient_amount():
+    findings = statuses("Medicinal ingredients\nVitamin C\nBack panel:\nNet 100 mg")
+    assert findings["CA-03"] == "present"
+    assert findings["CA-06"] == "missing"
+    assert findings["CA-12"] == "review"
+
+
+def test_net_evidence_uses_earliest_eligible_declaration():
+    text = "Face avant / Front panel:\n60 capsules\nBack panel:\nNet amount: 90 g"
+    finding = next(finding for finding in evaluate(text, RULES) if finding.rule.id == "CA-03")
+    assert finding.status == "present"
+    assert finding.line_ranges == ((2, 2),)
+
+
+@pytest.mark.parametrize("contact", ["help.example@", "https://help.example@", "help.example-", "help.example.."])
+def test_contact_rejects_incomplete_tokens(contact):
+    assert statuses(f"Questions? {contact}")["CA-09"] == "missing"
+
+
+@pytest.mark.parametrize(
+    "contact", ["help.example.", "help@sample.example", "https://help.example/support", "T\u00e9l\u00e9phone : 613-555-0102"]
+)
+def test_contact_accepts_complete_tokens(contact):
+    assert statuses(f"Questions?\n{contact}")["CA-09"] == "present"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Directions / Mode d'emploi\nAdults: take\n2 capsules daily.",
+        "Posologie / Recommended dose: Adultes, prendre 2\ncomprim\u00e9s par jour.",
+        "Directions: Adults: take\n2 capsules.",
+    ],
+)
+def test_directions_support_wrapped_instructions(text):
+    assert statuses(text)["CA-07"] == "present"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Directions: Bottle contains 60 capsules.",
+        "Directions:\n60 capsules per bottle.",
+        "Directions:\nTake as directed.\nEach bottle contains\n60 capsules.",
+        "Posologie : 60 comprim\u00e9s par flacon.",
+        "Directions: Adults take\nInformation panel:\n60 capsules daily.",
+        "Mode d'emploi : Adultes, prendre 2\nPanneau lat\u00e9ral:\ncomprim\u00e9s par jour.",
+    ],
+)
+def test_directions_stop_at_panel_or_package_counts(text):
+    assert statuses(text)["CA-07"] == "missing"
+
+
+@pytest.mark.parametrize(
+    "heading", ["Recommended use / Utilisation recommand\u00e9e", "Utilisation | Uses", "Purpose / Usage recommand\u00e9"]
+)
+def test_common_bilingual_use_headings(heading):
+    assert statuses(f"{heading}: Maintenance of good health.")["CA-22"] == "present"
+
+
 def test_homeopathic_product_number_is_a_cue_only():
     findings = statuses("DIN-HM 00000000")
     assert findings["CA-02"] == "present"
