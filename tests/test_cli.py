@@ -177,6 +177,8 @@ def test_report_prioritizes_applicability_and_links_other_manual_checks(
     if fixture == "gaps":
         assert intro.index("## Check applicability first") < intro.index("## Follow-up at a glance")
     manual_index = intro.split("## Manual check index", 1)[1]
+    categories = ("Label and packaging", "Product composition", "Claims and records")
+    assert all(category in manual_index for category in categories)
     for rule_id in priority:
         assert f"](#rule-{rule_id.lower()})" in applicability
     for rule_id in manual:
@@ -185,5 +187,6 @@ def test_report_prioritizes_applicability_and_links_other_manual_checks(
     first_page = PdfReader(output / "report.pdf").pages[0]
     page_text = first_page.extract_text()
     assert "Check applicability first" in page_text and "Manual check index" in page_text
+    assert all(category in page_text for category in categories)
     assert all(rule_id in page_text for rule_id in priority + manual)
     assert sum("/Dest" in ref.get_object() for ref in first_page["/Annots"]) >= len(priority + manual)

@@ -49,7 +49,7 @@ _COUNT_UNIT = (
     r"sachets?|packets?|vials?|ampoules?|comprim[ée]s?|g[ée]lules?|"
     r"gommes?|pastilles?|fioles?|doses?|drops?|gouttes?)"
 )
-_WEIGHT_OR_VOLUME = r"(?:kg|g|mg|mcg|[µμ]g|l|ml|cl|fl[ \t]*oz|oz|lb)"
+_WEIGHT_OR_VOLUME = r"(?:kg|g|mg|mcg|[µμ]g|l|ml|cl|fl\.?[ \t]*oz|oz[ \t]+liq|oz|lb)"
 _NUMBER = r"[0-9]+(?:[.,][0-9]+)?"
 _DOSE_UNIT = rf"(?:{_COUNT_UNIT}|{_WEIGHT_OR_VOLUME}|tsp|tbsp|teaspoons?|tablespoons?|cuill[èe]res?)"
 _AMOUNT_UNIT = rf"(?:{_WEIGHT_OR_VOLUME}|i\.?u\.?|u\.?i\.?|cfu|ufc|%)"
@@ -59,6 +59,11 @@ _EXPIRY_HEADING = (
 )
 _LOT_HEADING = r"(?:lot(?:[ \t]+(?:number|no\.?|n[°º]))?|\(L\)|n[°ºo][ \t]+de[ \t]+lot)"
 _LOT_VALUE = r"(?!(?:number|no)(?:[. \t:]|$))[A-Z0-9][A-Z0-9-]*\b"
+_LOT_PLACEHOLDER = (
+    r"(?:(?:available[ \t]+)?(?:on|upon)[ \t]+request|(?:disponible[ \t]+)?sur[ \t]+demande|"
+    r"pending|tbd|n/a|unknown|[àa][ \t]+d[ée]terminer|"
+    r"see[ \t]+(?:package|label|bottle|carton))"
+)
 _MONTH = (
     r"(?:0?[1-9]|1[0-2]|ja|fe|mr|al|ma|jn|jl|au|se|oc|no|de|"
     r"jan(?:uary|vier)?|f[ée]v(?:rier)?|feb(?:ruary)?|mar(?:ch|s)?|apr(?:il)?|avr(?:il)?|"
@@ -84,6 +89,11 @@ _USES = (
     r"usages?(?:[ \t]+recommand[ée]s?)?|emplois?[ \t]+recommand[ée]s?|"
     r"utilisations?(?:[ \t]+recommand[ée]es?)?",
 )
+_STORAGE = (
+    r"storage(?:[ \t]+(?:conditions?|instructions?))?",
+    r"(?:conditions?[ \t]+(?:de[ \t]+(?:conservation|stockage)|d['’]entreposage)|"
+    r"conservation|entreposage|stockage)",
+)
 _DIRECTIONS = (r"directions?|(?:recommended[ \t]+)?dose|dosage", r"mode[ \t]+d['’]emploi|posologie")
 _CONTACT_HEADING = r"(?:questions[ \t]*\?|contact(?:[ \t]+information)?|coordonn[ée]es|renseignements)"
 _NET_HEADING = (
@@ -99,6 +109,10 @@ _NON_FRONT_PANEL = (
     r"(?:panneau|face)[ \t]+(?:arri[èe]re|lat[ée]rale?|d['’]informations?|de[ \t]+renseignements)",
 )
 _PACKAGE = r"(?:bottles?|containers?|packages?|flacons?|bouteilles?|bo[îi]tes?|emballages?)"
+_PACKAGE_REFERENCE = (
+    rf"(?:per|par|/|in(?:[ \t]+(?:a|the|each))?|"
+    rf"dans(?:[ \t]+(?:le|la|un|une|chaque))?)[ \t]*{_PACKAGE}\b"
+)
 _PACKAGE_COUNT_HEADING = (
     rf"(?:(?:(?:the|each|le|la|chaque)[ \t]+)?{_PACKAGE}[ \t]+(?:contains?|contient|count|contents?|size|de)|"
     rf"(?:contents?|count|size)[ \t]+(?:of|per)[ \t]+(?:the[ \t]+)?{_PACKAGE})"
@@ -124,8 +138,9 @@ def _panel_heading(heading: tuple[str, str]) -> str:
 
 _FRONT_HEADING = _panel_heading(_FRONT_PANEL)
 _NON_FRONT_HEADING = _panel_heading(_NON_FRONT_PANEL)
+_USES_BOUNDARY = rf"{_bilingual_heading(_USES)}(?=[ \t]*(?:\([^\n)]*\)[ \t]*)?(?:[:/|–—-]|$))"
 _BODY_HEADING = (
-    rf"(?:{_section_items(_MEDICINAL, _NON_MEDICINAL, _USES, _DIRECTIONS)}|"
+    rf"(?:{_section_items(_MEDICINAL, _NON_MEDICINAL, _DIRECTIONS, _STORAGE)}|{_USES_BOUNDARY}|"
     rf"{_CONTACT_HEADING}|warnings?|cautions?|allergens?|allerg[èe]nes?|mises?[ \t]+en[ \t]+garde|"
     r"other[ \t]+information|autres[ \t]+renseignements|product[ \t]+facts|info[- ]produit|"
     r"drug[ \t]+facts|info[- ]m[ée]dicament)"
@@ -134,7 +149,7 @@ _NEXT_HEADING = (
     rf"(?:{_BODY_HEADING}|{_FRONT_HEADING}|{_NON_FRONT_HEADING}|{_EXPIRY_HEADING}|{_LOT_HEADING}|"
     rf"{_section_items(_NET_HEADING)}|{_PACKAGE_COUNT_HEADING}|NPN|DIN[- ]HM|product[ \t]+licen[cs]e[ \t]+holder)"
 )
-_HEADING_END = r"(?=[ \t:/|?–—-]|$)"
+_HEADING_END = r"(?=[ \t:/|?(–—-]|$)"
 _PANEL_END = r"(?=[ \t]*(?:$|[:–—-]))"
 _PANEL_BOUNDARY = re.compile(
     rf"^[ \t]*(?:(?P<front>{_FRONT_HEADING}){_PANEL_END}|{_NON_FRONT_HEADING}{_PANEL_END}|"
@@ -142,19 +157,30 @@ _PANEL_BOUNDARY = re.compile(
     _FLAGS,
 )
 _NET_VALUE = rf"{_NUMBER}[ \t]*(?:{_COUNT_UNIT}|{_WEIGHT_OR_VOLUME})\b"
+_NET_ALTERNATE = (
+    rf"(?:[ \t]*\([ \t]*{_NET_VALUE}\.?[ \t]*\)|"
+    rf"[ \t]*/[ \t]*(?:{_NET_VALUE}|{_COUNT_UNIT}\b))"
+)
+_PER_UNIT_CONTINUATION = (
+    rf"\n[ \t]*(?:\([ \t]*)?(?:per|par|/|for[ \t]+each|pour[ \t]+chaque)[ \t]*"
+    rf"(?:dosage[ \t]+units?|servings?|portions?|unit[ée]s?(?:[ \t]+posologiques?)?|{_COUNT_UNIT})\b"
+)
+_NET_DECLARATION = (
+    rf"{_NET_VALUE}{_NET_ALTERNATE}?(?:[ \t]*{_PACKAGE_REFERENCE})?"
+    rf"[ \t]*\.?[ \t]*$(?!{_PER_UNIT_CONTINUATION})"
+)
 _EXPLICIT_NET_AMOUNT = re.compile(
     rf"^[ \t]*{_bilingual_heading(_NET_HEADING)}"
-    rf"(?:[ \t]*:[ \t]*(?:\n[ \t]*)?|[ \t]*\n[ \t]*|[ \t]+){_NET_VALUE}",
+    rf"(?:[ \t]*:[ \t]*(?:\n[ \t]*)?|[ \t]*\n[ \t]*|[ \t]+){_NET_DECLARATION}",
     _FLAGS,
 )
-_STANDALONE_NET_AMOUNT = re.compile(
-    rf"^[ \t]*{_NET_VALUE}(?:[ \t]*/[ \t]*(?:{_NUMBER}[ \t]*)?{_COUNT_UNIT}\b)?[ \t]*\.?[ \t]*$",
+_STANDALONE_NET_AMOUNT = re.compile(rf"^[ \t]*{_NET_DECLARATION}", _FLAGS)
+_LOT_DECLARATION = re.compile(
+    rf"^[ \t]*{_LOT_HEADING}(?=[ \t:.-])[ \t]*(?::|\.|[-–])?[ \t]*"
+    rf"(?:(?P<placeholder>{_LOT_PLACEHOLDER})(?![\w-])|{_LOT_VALUE})",
     _FLAGS,
 )
-_PACKAGE_QUALIFIER = (
-    rf"[ \t]*(?:\n[ \t]*)?(?:per|par|/|in(?:[ \t]+(?:a|the|each))?|"
-    rf"dans(?:[ \t]+(?:le|la|un|une|chaque))?)[ \t]*{_PACKAGE}\b"
-)
+_PACKAGE_QUALIFIER = rf"[ \t]*(?:\n[ \t]*)?{_PACKAGE_REFERENCE}"
 _DOSE_VALUE = (
     rf"\b{_NUMBER}[ \t]*(?:\n[ \t]*(?!{_NEXT_HEADING}{_HEADING_END}))?{_DOSE_UNIT}\b"
     rf"(?!{_PACKAGE_QUALIFIER})"
@@ -189,6 +215,16 @@ def _net_amount_cue(text: str) -> tuple[str, tuple[Span, ...]]:
     if explicit:
         return "present", (explicit.span(),)
     return ("review", (ambiguous,)) if ambiguous else ("missing", ())
+
+
+def _lot_number_cue(text: str) -> tuple[str, tuple[Span, ...]]:
+    placeholder = None
+    for declaration in _LOT_DECLARATION.finditer(text):
+        if not declaration["placeholder"]:
+            return "present", (declaration.span(),)
+        if placeholder is None:
+            placeholder = declaration.span()
+    return ("review", (placeholder,)) if placeholder else ("missing", ())
 
 
 def _section_value(heading: tuple[str, str], value: str, *, wrapped: bool = False) -> str:
@@ -257,9 +293,9 @@ RULES = (
         sources=(_reg("93", "section 93(e)"), _guide("a2.1", "section 2.1, Tables 2 and 3")),
         matcher=_net_amount_cue,
         context=(
-            "The earliest qualifying declaration is shown. A standalone quantity needs evidence "
-            "of front-panel context. A named net declaration is detectable on any panel. Verify "
-            "its placement and that it refers to the whole container."
+            "The earliest qualifying whole-container declaration is shown. A standalone quantity "
+            "needs evidence of front-panel context. A named net declaration is detectable on any "
+            "panel. Verify placement and any paired measurements on the package."
         ),
     ),
     Rule(
@@ -270,10 +306,11 @@ RULES = (
             _reg("90", "sections 90, 93.1(1)(d), 93.4(l) and 93.6(1)(l)"),
             _guide("a2.2", "section 2.2"),
         ),
-        groups=((
-            rf"^[ \t]*{_LOT_HEADING}(?=[ \t:.-])[ \t]*(?::|\.|[-–])?[ \t]*{_LOT_VALUE}",
-        ),),
-        context="Confirm that the code identifies the batch and appears on the required labels.",
+        matcher=_lot_number_cue,
+        context=(
+            "Placeholder wording needs manual review. Confirm that the code identifies the batch "
+            "and appears on the required labels."
+        ),
     ),
     Rule(
         id="CA-05",
@@ -352,6 +389,7 @@ RULES = (
             _guide("a2", "sections 2.0 and 2.4"),
         ),
         context="A cue in either language can be found in the transcript. Compare the full versions manually.",
+        manual_group="Label and packaging",
     ),
     Rule(
         id="CA-11",
@@ -382,6 +420,7 @@ RULES = (
             _reg("93", "sections 93, 93.1(1)(a) to (b), 93.4(a) to (b) and 93.6(1)(a) to (b)"),
             _guide("a2.1", "sections 2.1 to 2.3 and Annex C"),
         ),
+        manual_group="Label and packaging",
     ),
     Rule(
         id="CA-13",
@@ -397,6 +436,7 @@ RULES = (
             _guide("a2.4", "section 2.4, Table 6.c, and Annexes A and B"),
             _bulletin("updates-list-interchangeable-terms", "no. 12, August 20, 2026"),
         ),
+        manual_group="Claims and records",
     ),
     Rule(
         id="CA-14",
@@ -410,6 +450,7 @@ RULES = (
             _reg("93.1", "sections 93.1(7), 93.3(3), 93.4(c) and 93.6(1)(c), (2)(c) and (4)"),
             _guide("a2.4", "section 2.4, Table 6.b"),
         ),
+        manual_group="Product composition",
     ),
     Rule(
         id="CA-15",
@@ -423,6 +464,7 @@ RULES = (
             _reg("91.1", "sections 1(1), 91.1 to 91.4, 93.1(11), 93.4(h) and 93.6(1)(h)"),
             _guide("app1", "section 2.4, Table 6.d.2, and Appendix 1"),
         ),
+        manual_group="Product composition",
     ),
     Rule(
         id="CA-16",
@@ -435,6 +477,7 @@ RULES = (
             _reg("93.1", "sections 93.1(12), 93.1(17)(b), 93.4(i), 93.6(1)(i) and 93.6(2)(b)"),
             _guide("a2.4", "section 2.4, Table 6.d.2 and 6.g"),
         ),
+        manual_group="Product composition",
     ),
     Rule(
         id="CA-17",
@@ -449,6 +492,7 @@ RULES = (
             _reg("93.1", "sections 93.1(1)(c), 93.1(8) to (9), 93.1(14) to (16), 93.4(d) to (g), 93.4(k) and 93.6(1)(d) to (g), (k)"),
             _guide("a2.2", "sections 2.2 and 2.4, Table 6.c, 6.e and 6.f"),
         ),
+        manual_group="Claims and records",
     ),
     Rule(
         id="CA-18",
@@ -467,6 +511,7 @@ RULES = (
             "Health Canada's October 2026 bulletin defers certain monograph-related label changes. "
             "Product-specific safety directions from Health Canada remain subject to their stated deadlines."
         ),
+        manual_group="Claims and records",
     ),
     Rule(
         id="CA-19",
@@ -481,6 +526,7 @@ RULES = (
             _reg("88", "sections 88, 93.1 to 93.4, 93.6 and 94"),
             _guide("a3", "sections 3.0 to 5.0 and Annex C"),
         ),
+        manual_group="Label and packaging",
     ),
     Rule(
         id="CA-20",
@@ -494,6 +540,7 @@ RULES = (
             _reg("95", "sections 95 to 97"),
             _guide("a3.3", "section 3.3 and Annex C"),
         ),
+        manual_group="Label and packaging",
     ),
     Rule(
         id="CA-21",
@@ -511,6 +558,7 @@ RULES = (
             _guide("a6", "sections 6.0 and 6.1"),
         ),
         context="The automated amended-regime cues do not implement a separate former-rules checklist.",
+        manual_group="Claims and records",
     ),
     Rule(
         id="CA-22",

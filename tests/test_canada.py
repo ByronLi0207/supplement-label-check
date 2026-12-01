@@ -164,6 +164,64 @@ def test_net_evidence_uses_earliest_eligible_declaration():
     assert finding.line_ranges == ((2, 2),)
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Net quantity: 2 capsules per dose",
+        "Net weight: 10 g per serving",
+        "Net quantity: 2 capsules / serving",
+        "Net weight: 10 g (per serving)",
+        "Quantit\u00e9 nette : 2 comprim\u00e9s par dose",
+        "Poids net / Net weight : 10 g pour chaque portion",
+        "Net amount: 2 capsules\nper dosage unit",
+    ],
+)
+def test_net_amount_rejects_per_dose_and_per_serving_declarations(text):
+    assert statuses(text)["CA-03"] == "missing"
+
+
+@pytest.mark.parametrize(
+    "text,expected,lines",
+    [
+        ("Front panel:\n120 mL (4 fl oz)", "present", ((2, 2),)),
+        ("Face avant / Front panel:\n120 mL (4 fl. oz.)", "present", ((2, 2),)),
+        ("120 mL (4 fl oz)", "review", ((1, 1),)),
+        ("Net volume:\n120 mL (4 fl oz)", "present", ((1, 2),)),
+        ("Net volume: 120 mL per bottle", "present", ((1, 1),)),
+        ("Volume net : 120 mL par flacon", "present", ((1, 1),)),
+        ("Net amount: 2 capsules per dose\nNet amount: 60 capsules", "present", ((2, 2),)),
+    ],
+)
+def test_net_amount_uses_complete_quantity_and_preserves_evidence(text, expected, lines):
+    finding = next(finding for finding in evaluate(text, RULES) if finding.rule.id == "CA-03")
+    assert (finding.status, finding.line_ranges) == (expected, lines)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Lot No. available on request",
+        "Lot: pending",
+        "N\u00b0 de lot : disponible sur demande",
+        "Lot TBD",
+    ],
+)
+def test_lot_placeholders_need_manual_review(text):
+    finding = next(finding for finding in evaluate(text, RULES) if finding.rule.id == "CA-04")
+    assert (finding.status, finding.line_ranges) == ("review", ((1, 1),))
+
+
+@pytest.mark.parametrize("text", ["Lot number QA-7", "(L) 8089A", "N\u00b0 de lot ABC", "Lot TBD-42"])
+def test_lot_code_remains_detectable(text):
+    assert statuses(text)["CA-04"] == "present"
+
+
+def test_lot_code_takes_precedence_over_placeholder():
+    text = "Lot No. available on request\nBack panel:\nLot DEMO-C104"
+    finding = next(finding for finding in evaluate(text, RULES) if finding.rule.id == "CA-04")
+    assert (finding.status, finding.line_ranges) == ("present", ((3, 3),))
+
+
 @pytest.mark.parametrize("contact", ["help.example@", "https://help.example@", "help.example-", "help.example.."])
 def test_contact_rejects_incomplete_tokens(contact):
     assert statuses(f"Questions? {contact}")["CA-09"] == "missing"
@@ -186,6 +244,28 @@ def test_contact_accepts_complete_tokens(contact):
 )
 def test_directions_support_wrapped_instructions(text):
     assert statuses(text)["CA-07"] == "present"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Directions: Use 2 teaspoons daily.",
+        "Directions:\nUse 2 teaspoons daily.",
+        "Directions / Mode d'emploi: Use 2 teaspoons daily.",
+        "Mode d'emploi : Utilisez 2 cuill\u00e8res \u00e0 th\u00e9 par jour.",
+    ],
+)
+def test_direction_imperative_is_prose_not_a_use_heading(text):
+    assert statuses(text)["CA-07"] == "present"
+
+
+@pytest.mark.parametrize(
+    "storage_heading",
+    ["Storage:", "Storage instructions", "Conservation :", "Conditions d'entreposage / Storage conditions:"],
+)
+def test_storage_ends_ingredient_section(storage_heading):
+    text = f"Medicinal ingredients\nVitamin C\n{storage_heading}\nStore samples with 100 mg desiccant."
+    assert statuses(text)["CA-06"] == "missing"
 
 
 @pytest.mark.parametrize(

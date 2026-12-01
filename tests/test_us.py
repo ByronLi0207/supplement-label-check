@@ -61,17 +61,25 @@ def test_directions_and_empty_headings_do_not_supply_quantities():
         ("Net wt:\n0.75 lb (340 g)", "US-NET-QUANTITY"),
         ("Net 32 fl oz (1 qt)", "US-NET-QUANTITY"),
         ("6 oz Net wt. (170 g)", "US-NET-QUANTITY"),
+        ("Front Panel:\n120 mL (4 fl oz)", "US-NET-QUANTITY"),
         ("Supplement Facts; Serv size 2 tablets", "US-SERVING-SIZE"),
         ("Supplement Facts\nEach Tablet Contains", "US-AMOUNT-HEADING"),
         ("Supplement Facts\nAmount per 2 Tablets", "US-AMOUNT-HEADING"),
         ("Supplement Facts: Serving Size 2 Capsules", "US-SERVING-SIZE"),
         ("Supplement Facts Serving Size: 1 level scoop (5 g)", "US-SERVING-SIZE"),
         ("Supplement Facts\nServing Size:\n1 rounded scoop (5 g)", "US-SERVING-SIZE"),
+        ("Supplement Facts\nServing Size 0.5 mL", "US-SERVING-SIZE"),
+        ("Supplement Facts\nServing Size ½ teaspoonful", "US-SERVING-SIZE"),
         ("Supplement Facts | Amount per 2 Capsules", "US-AMOUNT-HEADING"),
         ("To report a serious adverse event, call +1 (202) 555-0147", "US-ADVERSE-EVENT-CONTACT"),
         ("Adverse event reporting:\nPhone: (202) 555-0147", "US-ADVERSE-EVENT-CONTACT"),
         ("Adverse event reporting:\nTelephone: (202) 555-0147", "US-ADVERSE-EVENT-CONTACT"),
         ("Report adverse events to:\nPO Box 101, Example Cove, OR 97000", "US-ADVERSE-EVENT-CONTACT"),
+        (
+            "To report adverse events, call (202) 555-0147. "
+            "Do not take this product if you are unsure; ask a doctor about adverse events.",
+            "US-ADVERSE-EVENT-CONTACT",
+        ),
     ],
 )
 def test_common_alternative_forms_are_recognized(text, rule_id):
@@ -88,6 +96,8 @@ def test_marketing_sentence_is_not_a_supplement_facts_heading():
         "Do not use this supplement.",
         "Ask a doctor before taking this dietary supplement.",
         "Directions:\nAdults should take this supplement.",
+        "Directions:\nNever take a dietary supplement.",
+        "Back Panel:\nA dietary supplement",
     ],
 )
 def test_usage_statements_are_not_identity_cues(text):
@@ -109,15 +119,29 @@ def test_bare_dosage_in_the_body_is_not_package_quantity(heading):
         ("Wholesale orders:\nPhone: (202) 555-0147", "missing"),
         ("Adverse events will be reviewed. Wholesale orders: (202) 555-0147", "missing"),
         ("Do not use this phone to report adverse events: (202) 555-0147.", "review"),
-        ("To report adverse events, telephone +44 20 7183 8750.", "review"),
+        # Ofcom reserves London 020 7946 0000-0999 for drama.
+        ("To report adverse events, telephone +44 20 7946 0123.", "review"),
+        ("To report adverse events, call +1 (604) 555-0147.", "review"),
+        # Somos lists the 888-555 block as closed.
+        ("To report adverse events, call (888) 555-0147.", "review"),
         ("To report adverse events outside the U.S. only, call (604) 555-0147.", "review"),
         ("To report adverse events, call (604) 555-0147 (Canada only).", "review"),
-        ("For adverse events, write to the UK office at 10 London Road, London.", "review"),
+        ("For adverse events, write to the UK office.", "review"),
         ("Do not report adverse events to this distributor.", "review"),
         ("Adverse event reporting (sales only): (202) 555-0147.", "review"),
         (
             "To report adverse events, call (202) 555-0147.\n"
             "Do not use (202) 555-0147 to report adverse events.",
+            "review",
+        ),
+        (
+            "To report adverse events, call (202) 555-0147.\n"
+            "Do not report adverse events to this number.",
+            "review",
+        ),
+        (
+            "To report adverse events, call (202) 555-0147. "
+            "Do not report adverse events to this number.",
             "review",
         ),
     ],
@@ -168,3 +192,25 @@ def test_net_quantity_uses_earliest_sufficient_front_panel_evidence():
 def test_unqualified_front_panel_weight_needs_review():
     assert statuses("Front Panel:\n12 oz (340 g)")["US-NET-QUANTITY"] == "review"
     assert statuses("Front Panel:\n12 oz (340 g)\nNet Wt. 5.2 oz (147 g)")["US-NET-QUANTITY"] == "present"
+
+
+@pytest.mark.parametrize(
+    "wording",
+    [
+        "Net quantity: 2 capsules per dose",
+        "Net Wt. 10 g per serving",
+        "Net Wt. 10 g (0.35 oz) per serving",
+        "Net Wt. 10 g\nper serving",
+        "120 mL (4 fl oz) per dose",
+        "4 fl oz per serving",
+    ],
+)
+def test_per_dose_amounts_do_not_supply_net_quantity(wording):
+    assert statuses(f"Front Panel:\n{wording}")["US-NET-QUANTITY"] == "missing"
+
+
+@pytest.mark.parametrize(
+    "wording", ["0 capsules", "0.0 mL", "0/2 tablets", "1/0 tablets", "2 capsules per container"],
+)
+def test_invalid_serving_amounts_do_not_supply_serving_size(wording):
+    assert statuses(f"Supplement Facts\nServing Size {wording}")["US-SERVING-SIZE"] == "missing"

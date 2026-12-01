@@ -1,8 +1,10 @@
 """Regenerate the four fictional label reports from the installed package."""
 
 import argparse
+from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
+from xml.etree import ElementTree
 
 from supplement_label_check.cli import check_label
 from supplement_label_check.reports import markdown_report, pdf_report
@@ -37,6 +39,15 @@ def _pdf_signature(contents: bytes):
         )
         for page in reader.pages
     ]
+
+
+def _preview_matches(reports: Path) -> bool:
+    try:
+        preview = ElementTree.parse(reports / "us-gaps-preview.svg").getroot()
+    except (OSError, ElementTree.ParseError):
+        return False
+    pdf_digest = sha256((reports / "us-gaps.pdf").read_bytes()).hexdigest()
+    return preview.get("data-source-sha256") == pdf_digest
 
 
 def main():
@@ -81,6 +92,9 @@ def main():
 
     if args.check:
         print("All 4 example report pairs match.")
+        if not _preview_matches(destination):
+            parser.exit(1, "Refresh the US gap preview with python examples/render_preview.py.\n")
+        print("US gap preview matches the committed PDF source.")
     else:
         print(f"Wrote 4 report pairs to {destination}.")
 

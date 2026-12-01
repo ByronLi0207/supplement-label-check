@@ -27,6 +27,7 @@ class Rule:
     context: str = ""
     matcher: Optional[ContextMatcher] = None
     priority_manual: bool = False
+    manual_group: str = ""
 
 
 @dataclass(frozen=True)

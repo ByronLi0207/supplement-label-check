@@ -60,6 +60,14 @@ def _manual_checks(report: Report, *, priority: bool) -> tuple[Finding, ...]:
     )
 
 
+def _manual_groups(report: Report) -> dict[str, list[Finding]]:
+    groups: dict[str, list[Finding]] = {}
+    for finding in _manual_checks(report, priority=False):
+        title = finding.rule.manual_group or "Other manual checks"
+        groups.setdefault(title, []).append(finding)
+    return groups
+
+
 def _follow_up(report: Report) -> tuple[Finding, ...]:
     return tuple(
         finding for finding in report.findings
@@ -97,9 +105,11 @@ def markdown_report(report: Report) -> str:
             for finding in follow_up
         )
         lines.append("")
-    manual = _manual_checks(report, priority=False)
+    manual = _manual_groups(report)
     if manual:
-        lines.extend((f"## {MANUAL_HEADING}", "", " · ".join(map(_markdown_link, manual)), ""))
+        lines.extend((f"## {MANUAL_HEADING}", ""))
+        for title, checks in manual.items():
+            lines.extend((f"### {title}", "", *(f"- {_markdown_link(check)}" for check in checks), ""))
     lines.extend((
         "## Result guide", "",
         *(f"- **{label}**. {guide}" for label, guide in STATUS.values()),
@@ -181,17 +191,22 @@ def pdf_report(report: Report) -> bytes:
             link = _pdf_link(finding, link_color)
             status = escape(STATUS[finding.status][0])
             story.append(Paragraph(f"{link}<br/><b>{status}.</b> {escape(finding.rule.detail)}", body))
-    manual = _manual_checks(report, priority=False)
+    manual = _manual_groups(report)
     if manual:
-        story.extend((
-            Paragraph(MANUAL_HEADING, heading),
-            Paragraph(" &middot; ".join(_pdf_link(finding, link_color) for finding in manual), index_style),
-        ))
-    story.extend((
+        story.append(Paragraph(MANUAL_HEADING, heading))
+        for group, checks in manual.items():
+            links = " &middot; ".join(_pdf_link(check, link_color) for check in checks)
+            story.append(
+                KeepTogether([
+                    Paragraph(f"<b>{escape(group)}</b>", source_style),
+                    Paragraph(links, index_style),
+                ])
+            )
+    story.append(KeepTogether([
         Paragraph("Result guide", heading),
         *(Paragraph(f"<b>{escape(label)}</b>. {escape(guide)}", body)
           for label, guide in STATUS.values()),
-    ))
+    ]))
     for finding in report.findings:
         rule = finding.rule
         items = [
