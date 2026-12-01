@@ -127,7 +127,7 @@ First cue match at line 7
 
 Look for a medicinal-ingredient heading and a quantitative entry.
 
-The search looks for a positive quantity and ends at the next recognized section or panel heading or a blank line. Review homeopathic and other specialized dosage or potency declarations directly.
+The search looks for a positive quantity attached to an ingredient on the same or previous line and ends at the next recognized heading or blank line. Review specialized declarations directly.
 
 First cue match at lines 10-11
 
@@ -142,7 +142,7 @@ First cue match at lines 10-11
 
 Look for a directions or dose block with a positive amount and a dosage unit.
 
-The search stays within the directions block. A quantity found only in a negated instruction needs manual review. Verify the dose, frequency, target population and duration, if specified, against the licence.
+An affirmative dose or a direct numeric dose at the opening of the directions block can supply a cue. Other quantities in the block need manual review. Compare the dose, frequency, target population and any duration with the licence.
 
 First cue match at line 17
 

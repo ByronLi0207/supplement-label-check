@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Require Canadian dose quantities to come from an affirmative instruction or a direct dose declaration. Bind medicinal quantities to named ingredients and stop at non-medicinal headings.
+- Recognize Canadian lot and expiry values wrapped onto the next line and validate expiry dates against the calendar.
+- Distinguish US Supplement Facts navigation text and column labels from section boundaries. Check package qualifiers on serving sizes and bind contact restrictions and address components to the relevant contact.
+- Normalize ordinary and narrow nonbreaking spaces while preserving evidence lines. Label partial and manual-review evidence separately in Markdown and PDF.
+- Remove off-crop content from the README preview and retain the serving-size gap with the cited line 4 evidence.
+
 - Validate complete positive quantities and fraction denominators in Canadian medicinal-ingredient and dose cues. End medicinal-ingredient evidence at ordinary English and French non-medicinal headings.
 - End US Supplement Facts at bracketed panel markers, reject package-level serving sizes and review conflicts about the same adverse-event contact.
 - Define a missing cue as a failed configured match, and show the US serving-size gap next to the sourced line 4 evidence in the README preview.

@@ -1,5 +1,6 @@
 """English and French text cues for Canada's amended NHP labelling rules."""
 
+from datetime import date
 import re
 from typing import Iterator, Optional
 
@@ -75,12 +76,21 @@ _LOT_HEADING = r"(?:lot(?:[ \t]+(?:number|no\.?|n[°º]))?|\(L\)|n[°ºo][ \t]+d
 _LOT_VALUE = r"[A-Z0-9]+(?:[-._/]+[A-Z0-9]+)*"
 _LOT_PLACEHOLDER = r"(?:pending|tbd|n/a|unknown|unassigned|inconnue?)"
 _LOT_LABEL_FRAGMENT = r"(?:number|no|n[°º])"
-_MONTH = (
-    r"(?:0?[1-9]|1[0-2]|ja|fe|mr|al|ma|jn|jl|au|se|oc|no|de|"
-    r"jan(?:uary|vier)?|f[ée]v(?:rier)?|feb(?:ruary)?|mar(?:ch|s)?|apr(?:il)?|avr(?:il)?|"
-    r"may|mai|jun(?:e)?|juin|jul(?:y)?|juil(?:let)?|aug(?:ust)?|ao[uû]t|"
-    r"sep(?:t(?:ember|embre)?)?|oct(?:ober|obre)?|nov(?:ember|embre)?|d[ée]c(?:ember|embre)?)"
+_MONTH_NAMES = (
+    r"ja|jan(?:uary|vier)?",
+    r"fe|f[ée]v(?:rier)?|feb(?:ruary)?",
+    r"mr|mar(?:ch|s)?",
+    r"al|apr(?:il)?|avr(?:il)?",
+    r"ma|may|mai",
+    r"jn|jun(?:e)?|juin",
+    r"jl|jul(?:y)?|juil(?:let)?",
+    r"au|aug(?:ust)?|ao[uû]t",
+    r"se|sep(?:t(?:ember|embre)?)?",
+    r"oc|oct(?:ober|obre)?",
+    r"no|nov(?:ember|embre)?",
+    r"de|d[ée]c(?:ember|embre)?",
 )
+_MONTH = r"(?:0?[1-9]|1[0-2]|" + "|".join(_MONTH_NAMES) + ")"
 _DATE_SEPARATOR = r"(?:[ \t]*[-/][ \t]*|[ \t]+)"
 _YEAR = r"[0-9]{4}"
 _DAY = r"(?:0?[1-9]|[12][0-9]|3[01])"
@@ -92,8 +102,8 @@ _EXPIRY_VALUE = (
 
 _MEDICINAL = (r"medicinal[ \t]+ingredients?", r"ingr[ée]dients?[ \t]+m[ée]dicin(?:al|aux)")
 _NON_MEDICINAL = (
-    r"non[- \t]medicinal[ \t]+ingredients?",
-    r"ingr[ée]dients?[ \t]+non[- \t]m[ée]dicin(?:al|aux)",
+    r"(?:other[ \t]+)?non[- \t]medicinal[ \t]+ingredients?",
+    r"(?:autres?[ \t]+)?ingr[ée]dients?[ \t]+non[- \t]m[ée]dicin(?:al|aux)",
 )
 _OTHER_INGREDIENTS = (r"other[ \t]+ingredients?", r"autres[ \t]+ingr[ée]dients?")
 _USES = (
@@ -201,8 +211,15 @@ _EXPLICIT_NET_AMOUNT = re.compile(
     _FLAGS,
 )
 _STANDALONE_NET_AMOUNT = re.compile(rf"^[ \t]*{_NET_DECLARATION}", _FLAGS)
+_FIELD_BREAK = rf"\n(?![ \t]*{_NEXT_HEADING}{_HEADING_END})[ \t]*"
 _LOT_DECLARATION = re.compile(
-    rf"^[ \t]*{_LOT_HEADING}(?=[ \t:.-])[ \t]*(?::|\.|[-–])?[ \t]*(?P<value>[^\n]+)$",
+    rf"^[ \t]*{_LOT_HEADING}(?:[ \t]*[:.\-–][ \t]*(?:{_FIELD_BREAK})?|[ \t]*{_FIELD_BREAK}|[ \t]+)"
+    rf"(?P<value>[^ \t\n][^\n]*)$",
+    _FLAGS,
+)
+_EXPIRY_DECLARATION = re.compile(
+    rf"(?<!\w){_EXPIRY_HEADING}[ \t]*:?[- \t]*(?:{_FIELD_BREAK})?"
+    rf"(?P<value>{_EXPIRY_VALUE})(?=[ \t]*(?:[.,;)](?=[ \t]|$)|$))",
     _FLAGS,
 )
 _PACKAGE_QUALIFIER = rf"[ \t]*(?:\n[ \t]*)?{_PACKAGE_REFERENCE}"
@@ -210,13 +227,31 @@ _QUANTITY_UNIT_GAP = rf"[ \t]*(?:\n[ \t]*(?!{_NEXT_HEADING}{_HEADING_END}))?"
 _DOSE_AMOUNT = re.compile(
     rf"{_QUANTITY_TOKEN}{_QUANTITY_UNIT_GAP}{_DOSE_UNIT}\b(?!{_PACKAGE_QUALIFIER})", _FLAGS
 )
-_INGREDIENT_AMOUNT = re.compile(rf"{_QUANTITY_TOKEN}{_QUANTITY_UNIT_GAP}{_AMOUNT_UNIT}(?!\w)", _FLAGS)
+_INGREDIENT_AMOUNT = re.compile(
+    rf"{_QUANTITY_TOKEN}{_QUANTITY_UNIT_GAP}{_AMOUNT_UNIT}(?!\w|{_PACKAGE_QUALIFIER})", _FLAGS
+)
+_INGREDIENT_AGGREGATE = re.compile(
+    r"^(?:(?:total(?:e|es|s)?|totaux|(?:total[ \t]+)?(?:amount|quantity)|quantit[ée]s?)\b|"
+    r"(?:each|per|par|pour[ \t]+chaque)\b|serving[ \t]+size\b|contains?\b|contient\b)",
+    _FLAGS,
+)
 _DOSE_NEGATION = re.compile(
     r"\b(?:do[ \t\n]+not|don['’]t|never|no[ \t\n]+more[ \t\n]+than|"
     r"(?:ne[ \t\n]+|n['’])(?:[^\W\d_]+[ \t\n]+){0,4}(?:pas|jamais)|"
-    r"pas[ \t\n]+plus[ \t\n]+de|sans[ \t\n]+d[ée]passer)\b",
+    r"pas[ \t\n]+plus[ \t\n]+de|sans[ \t\n]+d[ée]passer|"
+    r"(?:stop|avoid|discontinue)[ \t\n]+(?:taking|using|giving|consuming)|"
+    r"(?:cesser|cessez|[ée]viter|[ée]vitez)[ \t\n]+de[ \t\n]+(?:prendre|utiliser|donner|consommer))\b",
     _FLAGS,
 )
+_DOSE_ACTION = re.compile(
+    r"\b(?:take|use|swallow|chew|drink|apply|administer|give|dissolve|mix|consume|"
+    r"prendre|prenez|utiliser|utilisez|avaler|avalez|m[âa]cher|m[âa]chez|boire|buvez|"
+    r"appliquer|appliquez|administrer|administrez|consommer|consommez)"
+    r"(?:[ \t\n]+(?:about|approximately|environ|orally|by mouth|par voie orale|a dose of|une dose de))?"
+    r"[ \t\n]*\Z",
+    _FLAGS,
+)
+_BARE_DOSE_PREFIX = re.compile(r"[ \t\n]*(?:(?:adults?|adultes?|children|enfants?)[ \t]*:[ \t\n]*)?", _FLAGS)
 _CLAUSE_END = re.compile(r"(?<![0-9])\.|\.(?![0-9])|[!?;]|\b(?:but|mais)\b", _FLAGS)
 _SECTION_CONTENT = rf"(?![ \t]*(?:$|{_NEXT_HEADING}{_HEADING_END}))"
 _WRAPPED_START = r"(?::[ \t]*(?:\n[ \t]*)?|\n[ \t]*)"
@@ -273,6 +308,45 @@ def _lot_number_cue(text: str) -> tuple[str, tuple[Span, ...]]:
     return ("review", (ambiguous,)) if ambiguous else ("missing", ())
 
 
+def _month_number(value: str) -> Optional[int]:
+    if value.isdigit():
+        return int(value)
+    return next(
+        (number for number, pattern in enumerate(_MONTH_NAMES, 1) if re.fullmatch(pattern, value, _FLAGS)),
+        None,
+    )
+
+
+def _valid_expiry_date(value: str) -> bool:
+    parts = re.split(_DATE_SEPARATOR, value)
+    if len(parts[0]) == 4 and parts[0].isdigit():
+        year, month, *days = parts
+        candidates = ((month, days[0] if days else "1"),)
+    elif len(parts) == 2:
+        month, year = parts
+        candidates = ((month, "1"),)
+    else:
+        first, second, year = parts
+        candidates = ((first, second), (second, first))
+    for month, day in candidates:
+        month_number = _month_number(month)
+        if month_number is None or not day.isdigit():
+            continue
+        try:
+            date(int(year), month_number, int(day))
+        except ValueError:
+            continue
+        return True
+    return False
+
+
+def _expiry_cue(text: str) -> tuple[str, tuple[Span, ...]]:
+    for declaration in _EXPIRY_DECLARATION.finditer(text):
+        if _valid_expiry_date(declaration["value"]):
+            return "present", (declaration.span(),)
+    return "missing", ()
+
+
 def _section_prefix(heading: tuple[str, str]) -> str:
     return rf"^[ \t]*{_bilingual_heading(heading)}(?:[ \t]+\([^\n]*\))?[ \t]*"
 
@@ -300,24 +374,40 @@ def _validated_amounts(matches: Iterator[re.Match[str]]) -> Iterator[re.Match[st
             yield amount
 
 
+def _ingredient_row_prefix(text: str, body_start: int, amount_start: int) -> str:
+    line_break = text.rfind("\n", body_start, amount_start)
+    prefix = text[max(body_start, line_break + 1):amount_start].strip()
+    if prefix.strip(" \t([:=)") or line_break == -1:
+        return prefix
+    previous_break = text.rfind("\n", body_start, line_break)
+    return text[max(body_start, previous_break + 1):line_break].strip()
+
+
 def _ingredient_quantity_cue(text: str) -> tuple[str, tuple[Span, ...]]:
     for block in _INGREDIENT_BLOCK.finditer(text):
-        amount = next(_validated_amounts(_INGREDIENT_AMOUNT.finditer(text, *block.span("body"))), None)
-        if amount is not None:
-            return "present", ((block.start(), amount.end()),)
+        body_start, body_end = block.span("body")
+        for amount in _validated_amounts(_INGREDIENT_AMOUNT.finditer(text, body_start, body_end)):
+            name = _ingredient_row_prefix(text, body_start, amount.start())
+            if _INGREDIENT_AGGREGATE.match(name) or _INGREDIENT_AMOUNT.match(name):
+                continue
+            if re.search(r"[^\W\d_]", name):
+                return "present", ((block.start(), amount.end()),)
     return "missing", ()
 
 
 def _direction_cue(text: str) -> tuple[str, tuple[Span, ...]]:
     ambiguous = None
     for block in _DIRECTION_BLOCK.finditer(text):
-        previous_end, body_end = block.span("body")
+        body_start, body_end = block.span("body")
+        previous_end = body_start
         negated = False
-        for amount in _validated_amounts(_DOSE_AMOUNT.finditer(text, previous_end, body_end)):
+        for amount in _validated_amounts(_DOSE_AMOUNT.finditer(text, body_start, body_end)):
             clauses = _CLAUSE_END.split(text[previous_end:amount.start()])
-            negated = (negated and len(clauses) == 1) or bool(_DOSE_NEGATION.search(clauses[-1]))
+            owner = clauses[-1]
+            negated = (negated and len(clauses) == 1) or bool(_DOSE_NEGATION.search(owner))
+            direct_amount = previous_end == body_start and len(clauses) == 1 and _BARE_DOSE_PREFIX.fullmatch(owner)
             span = (block.start(), amount.end())
-            if not negated:
+            if not negated and (direct_amount or _DOSE_ACTION.search(owner)):
                 return "present", (span,)
             if ambiguous is None:
                 ambiguous = span
@@ -409,7 +499,7 @@ RULES = (
             _reg("93.1", "sections 93.1(1)(e), 93.4(m) and 93.6(1)(m)"),
             _guide("a2.2", "section 2.2, Tables 4 and 5"),
         ),
-        groups=((rf"(?<!\w){_EXPIRY_HEADING}[ \t]*:?[- \t]*{_EXPIRY_VALUE}(?!\w|[-/][0-9])",),),
+        matcher=_expiry_cue,
         context="Confirm the actual date, any full-month translations and the date printed on the packaging.",
     ),
     Rule(
@@ -422,8 +512,8 @@ RULES = (
         ),
         matcher=_ingredient_quantity_cue,
         context=(
-            "The search looks for a positive quantity and ends at the next recognized section or panel heading "
-            "or a blank line. Review homeopathic and other specialized dosage or potency declarations directly."
+            "The search looks for a positive quantity attached to an ingredient on the same or previous line "
+            "and ends at the next recognized heading or blank line. Review specialized declarations directly."
         ),
     ),
     Rule(
@@ -436,9 +526,9 @@ RULES = (
         ),
         matcher=_direction_cue,
         context=(
-            "The search stays within the directions block. A quantity found only in a negated "
-            "instruction needs manual review. Verify the dose, frequency, target population "
-            "and duration, if specified, against the licence."
+            "An affirmative dose or a direct numeric dose at the opening of the directions block can supply "
+            "a cue. Other quantities in the block need manual review. Compare the dose, frequency, "
+            "target population and any duration with the licence."
         ),
     ),
     Rule(

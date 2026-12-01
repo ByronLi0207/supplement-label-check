@@ -40,18 +40,21 @@ def _amount_finding(document):
 
 
 def render_preview(pdf: bytes) -> str:
-    with pymupdf.open("pdf", pdf) as document, pymupdf.open() as excerpt:
+    with pymupdf.open("pdf", pdf) as document, pymupdf.open() as cropped, pymupdf.open() as excerpt:
         overview = document[0]
         index = overview.search_for("Manual check index")
         if not index:
             raise SystemExit("The first page must contain the manual check index to set the overview crop.")
         overview_clip = pymupdf.Rect(36, 36, overview.rect.width - 36, index[0].y0 - 2)
         finding, finding_clip = _amount_finding(document)
+        for source, rectangle in ((overview, overview_clip), (finding, finding_clip)):
+            cropped.insert_pdf(document, from_page=source.number, to_page=source.number, links=False, annots=False)
+            cropped[-1].clip_to_rect(rectangle)
         separator = 13
         finding_top = overview_clip.height + separator
         page = excerpt.new_page(width=overview_clip.width, height=finding_top + finding_clip.height)
         page.show_pdf_page(
-            pymupdf.Rect(0, 0, page.rect.width, overview_clip.height), document, overview.number, clip=overview_clip,
+            pymupdf.Rect(0, 0, page.rect.width, overview_clip.height), cropped, 0, clip=overview_clip,
         )
         page.draw_line(
             (16, overview_clip.height + separator / 2),
@@ -60,7 +63,7 @@ def render_preview(pdf: bytes) -> str:
             width=0.7,
         )
         page.show_pdf_page(
-            pymupdf.Rect(0, finding_top, page.rect.width, page.rect.height), document, finding.number, clip=finding_clip,
+            pymupdf.Rect(0, finding_top, page.rect.width, page.rect.height), cropped, 1, clip=finding_clip,
         )
         preview = ElementTree.fromstring(page.get_svg_image())
         description = overview.get_text(clip=overview_clip) + "\n" + finding.get_text(clip=finding_clip)

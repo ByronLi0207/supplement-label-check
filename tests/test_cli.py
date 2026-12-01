@@ -1,3 +1,4 @@
+from io import BytesIO
 from pathlib import Path
 import subprocess
 import sys
@@ -6,6 +7,8 @@ import pytest
 from pypdf import PdfReader
 
 from supplement_label_check import canada, us
+from supplement_label_check.reports import Report, markdown_report, pdf_report
+from supplement_label_check.rules import Finding, Rule, Source
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -192,18 +195,19 @@ def test_report_prioritizes_applicability_and_links_other_manual_checks(
     assert sum("/Dest" in ref.get_object() for ref in first_page["/Annots"]) >= len(priority + manual)
 
 
-def test_cli_keeps_wrapped_bilingual_cues_with_their_panel_markers(tmp_path):
+@pytest.mark.parametrize("space", ["", "\u00a0", "\u202f"])
+def test_cli_keeps_wrapped_bilingual_cues_with_their_panel_markers(tmp_path, space):
     label = tmp_path / "label.txt"
     label.write_text(
         "Front panel / Panneau avant:\n"
         "Demonstration Vitamin C\n"
         "60 capsules\n"
         "Back panel | Panneau arri\u00e8re:\n"
-        "Medicinal ingredients / Ingr\u00e9dients m\u00e9dicinaux:\n"
+        f"Medicinal ingredients / Ingr\u00e9dients m\u00e9dicinaux{space}:\n"
         "Vitamin C\n"
         "100 mg per capsule\n"
         "Left panel / Panneau gauche:\n"
-        "Directions | Mode d'emploi:\n"
+        f"Directions | Mode d'emploi{space}:\n"
         "Use 1\n"
         "capsule daily.\n",
         encoding="utf-8",
@@ -218,3 +222,20 @@ def test_cli_keeps_wrapped_bilingual_cues_with_their_panel_markers(tmp_path):
     directions = markdown.split("### CA-07 |", 1)[1].split("### CA-08 |", 1)[0]
     assert "First cue match at lines 5-7" in ingredient
     assert "First cue match at lines 9-11" in directions
+
+
+@pytest.mark.parametrize(
+    ("status", "label"),
+    [("missing", "Partial cue evidence"), ("review", "Evidence for manual review")],
+)
+def test_report_labels_non_positive_evidence_in_both_formats(status, label):
+    source = Source("Example section", "https://example.org", "2026-12-01")
+    rule = Rule("US-TEST", "Example cue", "Check the label.", (source,))
+    report = Report("United States", "Example scope", (Finding(rule, status, ((2, 4),)),))
+
+    markdown = markdown_report(report)
+    pdf = PdfReader(BytesIO(pdf_report(report)))
+    pdf_text = "\n".join(page.extract_text() for page in pdf.pages)
+    expected = f"{label} at lines 2-4"
+    assert expected in markdown and expected in pdf_text
+    assert "First cue match" not in markdown and "First cue match" not in pdf_text
