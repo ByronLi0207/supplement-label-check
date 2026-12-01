@@ -1,10 +1,14 @@
-"""Check CJK characters in Git-visible files, text-based PDFs and Git commit metadata."""
+"""Check publication patterns in the working tree, reachable blobs, and Git metadata."""
 
-import re
+from dataclasses import dataclass
+from io import BytesIO
+import os
 from pathlib import Path
+import re
 import subprocess
 
 from pypdf import PdfReader
+from pypdf.errors import PdfReadError
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -15,12 +19,21 @@ CJK = re.compile(
     "\U00016fe0-\U00016fff\U0001aff0-\U0001b2ff"
     "\U00020000-\U0002fa1f\U00030000-\U0003347f]"
 )
+PRIVACY = re.compile(
+    r"(?:/Users/|/home/|\b[A-Za-z]:[\\/]+Users[\\/]+)[\w.-]+"
+    r"|\b(?:gh[pousr]_[A-Za-z0-9]{24,}|github_pat_[A-Za-z0-9_]{30,})\b"
+    r"|\b(?:AKIA|ASIA)[A-Z0-9]{16}\b"
+    r"|-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----"
+)
 
 
-def _file_text(path):
-    if path.suffix.lower() != ".pdf":
-        return path.read_text(encoding="utf-8")
-    pdf = PdfReader(path)
+def _file_text(contents, *, is_pdf):
+    if not is_pdf:
+        text = contents.decode("utf-8")
+        if "\0" in text:
+            raise ValueError("NUL in text")
+        return text
+    pdf = PdfReader(BytesIO(contents), strict=True)
     return "\n".join(
         str(value)
         for value in (
@@ -32,32 +45,86 @@ def _file_text(path):
     )
 
 
+@dataclass
+class Scan:
+    origin: str
+    files: int = 0
+    cjk: int = 0
+    privacy: int = 0
+    unreadable: int = 0
+
+    def check(self, name, contents, *, is_symlink=False):
+        self.files += 1
+        safe_name = "[redacted path]" if PRIVACY.search(name) else name
+        try:
+            is_pdf = name.lower().endswith(".pdf") and not is_symlink
+            text = _file_text(contents, is_pdf=is_pdf)
+        except (ValueError, PdfReadError, OSError):
+            print(f"{self.origin} {safe_name}: unsupported file content. Expected UTF-8 text or a readable PDF.")
+            self.unreadable += 1
+            text = ""
+        cjk = len(CJK.findall(name)) + len(CJK.findall(text))
+        privacy = len(PRIVACY.findall(name)) + len(PRIVACY.findall(text))
+        self.cjk += cjk
+        self.privacy += privacy
+        if cjk or privacy:
+            print(f"{self.origin} {safe_name}: {cjk} CJK characters, {privacy} privacy patterns")
+
+
+def _git(*args):
+    return subprocess.check_output(["git", *args], cwd=ROOT)
+
+
 def _git_visible_paths():
-    raw = subprocess.check_output(
-        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"], cwd=ROOT,
-    )
+    raw = _git("ls-files", "-z", "--cached", "--others", "--exclude-standard")
     return sorted(set(raw.decode("utf-8").split("\0")) - {""})
 
 
-def main():
-    checked = 0
-    count = 0
+def _scan_working_tree():
+    scan = Scan("Working tree")
     for name in _git_visible_paths():
         path = ROOT / name
-        if not path.is_file():
-            continue
-        matches = len(CJK.findall(name)) + len(CJK.findall(_file_text(path)))
-        if matches:
-            print(f"{name}: {matches} CJK characters")
-        count += matches
-        checked += 1
-    history = subprocess.check_output(
-        ["git", "log", "--all", "--format=%an%n%ae%n%cn%n%ce%n%B"], cwd=ROOT,
-        encoding="utf-8",
+        if path.is_symlink():
+            scan.check(name, os.fsencode(os.readlink(path)), is_symlink=True)
+        elif path.is_file():
+            scan.check(name, path.read_bytes())
+    return scan
+
+
+def _scan_history():
+    scan = Scan("History")
+    scanned = set()
+    for commit in _git("rev-list", "--all").decode("ascii").splitlines():
+        entries = _git("ls-tree", "-r", "-z", commit).decode("utf-8").split("\0")
+        for entry in entries:
+            if not entry:
+                continue
+            metadata, name = entry.split("\t", 1)
+            mode, kind, blob = metadata.split()
+            key = (name, blob, mode)
+            if kind == "blob" and key not in scanned:
+                scanned.add(key)
+                scan.check(name, _git("cat-file", "blob", blob), is_symlink=mode == "120000")
+    return scan
+
+
+def main():
+    working = _scan_working_tree()
+    history = _scan_history()
+    metadata = _git("log", "--all", "--format=%an%n%ae%n%cn%n%ce%n%B").decode("utf-8")
+    metadata_cjk = len(CJK.findall(metadata))
+    metadata_privacy = len(PRIVACY.findall(metadata))
+    unreadable = working.unreadable + history.unreadable
+    print(
+        f"CJK characters: {working.cjk} across {working.files} working files, "
+        f"{history.cjk} across {history.files} reachable file versions, {metadata_cjk} in commit metadata"
     )
-    history_count = len(CJK.findall(history))
-    print(f"CJK characters: {count} across {checked} files, {history_count} in Git commit metadata")
-    return int(count + history_count != 0)
+    print(
+        f"Privacy patterns: {working.privacy} in working files, {history.privacy} in reachable file versions, "
+        f"{metadata_privacy} in commit metadata. Unsupported file versions: {unreadable}."
+    )
+    total = working.cjk + history.cjk + metadata_cjk + working.privacy + history.privacy + metadata_privacy
+    return int(bool(total or unreadable))
 
 
 if __name__ == "__main__":

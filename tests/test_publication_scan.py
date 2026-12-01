@@ -1,0 +1,70 @@
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+
+
+SCANNER = Path(__file__).resolve().parents[1] / "scripts" / "check_cjk.py"
+
+
+def git(repo, *args):
+    return subprocess.run(
+        ["git", "-C", str(repo), *args], check=True, capture_output=True, text=True,
+    )
+
+
+def commit(repo, message):
+    git(repo, "add", "-A")
+    git(repo, "-c", "user.name=Publication Fixture", "-c", "user.email=noreply@example.com",
+        "-c", "commit.gpgsign=false", "commit", "-m", message)
+
+
+def run_scan(repo):
+    scanner = repo / "scripts" / SCANNER.name
+    scanner.parent.mkdir()
+    shutil.copyfile(SCANNER, scanner)
+    return subprocess.run([sys.executable, str(scanner)], capture_output=True, text=True)
+
+
+def test_scan_finds_cjk_in_content_removed_from_the_working_tree(tmp_path):
+    git(tmp_path, "init", "-q")
+    old_file = tmp_path / "old.txt"
+    old_file.write_text(chr(0x4E00), encoding="utf-8")
+    commit(tmp_path, "Add old fixture")
+    old_file.unlink()
+    commit(tmp_path, "Remove old fixture")
+
+    run = run_scan(tmp_path)
+
+    assert run.returncode == 1
+    assert "History" in run.stdout and "old.txt" in run.stdout
+    assert "1 CJK" in run.stdout
+
+
+def test_scan_reports_historical_privacy_patterns_without_echoing_values(tmp_path):
+    git(tmp_path, "init", "-q")
+    old_file = tmp_path / "old.txt"
+    local_path = "/" + "Users" + "/fixture/private.txt"
+    fake_token = "ghp_" + "A" * 36
+    old_file.write_text(f"{local_path}\n{fake_token}\n", encoding="utf-8")
+    commit(tmp_path, "Add synthetic privacy fixture")
+    old_file.unlink()
+    commit(tmp_path, "Remove synthetic privacy fixture")
+
+    run = run_scan(tmp_path)
+
+    assert run.returncode == 1
+    assert "History" in run.stdout and "old.txt" in run.stdout
+    assert "2 privacy patterns" in run.stdout
+    assert local_path not in run.stdout and fake_token not in run.stdout
+
+
+def test_scan_explains_unsupported_binary_content(tmp_path):
+    git(tmp_path, "init", "-q")
+    (tmp_path / "unhandled.bin").write_bytes(b"\x00\xff")
+
+    run = run_scan(tmp_path)
+
+    assert run.returncode == 1
+    assert "unhandled.bin" in run.stdout and "unsupported file content" in run.stdout.lower()
+    assert "Traceback" not in run.stderr
