@@ -4,6 +4,7 @@ import re
 from typing import Iterator
 
 from .rules import Rule, Source
+from .transcript import FRONT_PANEL, OTHER_PANELS, is_positive_quantity
 
 
 _REVIEWED = "2026-12-01"
@@ -70,38 +71,58 @@ _NUMBER = (
     r"(?:[0-9]+(?:,[0-9]{3})*(?:\.[0-9]+)?(?:[ \t]+[0-9]+[/⁄][0-9]+)?|"
     r"\.[0-9]+|[0-9]+[/⁄][0-9]+|[0-9]*[¼½¾⅓⅔⅛⅜⅝⅞])"
 )
-_MEASURE = rf"{_NUMBER}[ \t]*(?:{_WEIGHT_UNIT}|{_VOLUME_UNIT})\b"
-_SECOND_MEASURE = rf"(?:[ \t]*\([ \t]*{_MEASURE}\.?[ \t]*\)|[ \t]*/[ \t]*{_MEASURE})?"
-_NET_END = r"[ \t]*\.?[ \t]*(?=$|[;|])(?!\n[ \t]*(?:\([ \t]*)?(?:per|/)[ \t]*(?:dose|serving)\b)"
+_QUANTITY = rf"(?P<quantity>{_NUMBER})"
+_SECOND_UNIT = rf"(?:{_WEIGHT_UNIT}|{_VOLUME_UNIT}|mg|milligrams?)"
+_SECOND_MEASURE = (
+    rf"(?:[ \t]*(?:\n[ \t]*)?(?P<paren>\()[ \t]*|[ \t]*/[ \t]*)"
+    rf"(?P<secondary>{_NUMBER})[ \t]*{_SECOND_UNIT}\b"
+    rf"(?(paren)\.?(?:[ \t]+(?:each|per[ \t]+{_FORM})\b)?[ \t]*\))"
+)
+_PER_DOSE = r"(?:per\b|/)[ \t]*(?:(?:daily|recommended|single|individual)[ \t]+)*(?:dose|serving)\b"
+_PACKAGE_QUALIFIER = (
+    r"(?:[ \t]*\n[ \t]*|[ \t]+)(?:per|in)[ \t]+(?:(?:this|the|each)[ \t]+)?"
+    r"(?:bottle|container|package|packet|pouch|box|jar)\b"
+)
+_NET_END = (
+    rf"(?:{_PACKAGE_QUALIFIER})?[ \t]*\.?[ \t]*(?=$|[;|])"
+    rf"(?!(?:[;|\n][ \t]*)+(?:\([ \t\n]*)?{_PER_DOSE})"
+    rf"(?!\n[ \t]*\([ \t]*{_NUMBER}[ \t]*{_SECOND_UNIT}\b)"
+)
+_LINE_FLAGS = re.IGNORECASE | re.MULTILINE
 _EXPLICIT_NET = re.compile(
-    rf"^[ \t]*(?:{_NET_PREFIX}\b[.: \t]*(?:\n[ \t]*)?"
-    rf"{_NUMBER}[ \t]*(?:{_COUNT_UNIT}|{_WEIGHT_UNIT}|{_VOLUME_UNIT})\b{_SECOND_MEASURE}"
-    rf"|{_NUMBER}[ \t]*{_WEIGHT_UNIT}\b[. \t]+{_NET_WEIGHT}\b\.?{_SECOND_MEASURE}){_NET_END}",
-    re.IGNORECASE | re.MULTILINE,
+    rf"^[ \t]*{_NET_PREFIX}\b[.: \t]*(?:\n[ \t]*)?"
+    rf"{_QUANTITY}[ \t]*(?:{_COUNT_UNIT}|{_WEIGHT_UNIT}|{_VOLUME_UNIT})\b"
+    rf"(?:{_SECOND_MEASURE})?{_NET_END}",
+    _LINE_FLAGS,
+)
+_SUFFIX_NET = re.compile(
+    rf"^[ \t]*{_QUANTITY}[ \t]*{_WEIGHT_UNIT}\b[. \t]+{_NET_WEIGHT}\b\.?"
+    rf"(?:{_SECOND_MEASURE})?{_NET_END}",
+    _LINE_FLAGS,
 )
 _BARE_NET = re.compile(
-    rf"^[ \t]*{_NUMBER}[ \t]*(?:{_COUNT_UNIT}|{_FLUID_OUNCE})\b{_SECOND_MEASURE}{_NET_END}",
-    re.IGNORECASE | re.MULTILINE,
+    rf"^[ \t]*{_QUANTITY}[ \t]*(?:{_COUNT_UNIT}|{_FLUID_OUNCE})\b"
+    rf"(?:{_SECOND_MEASURE})?{_NET_END}",
+    _LINE_FLAGS,
 )
 _PAIRED_VOLUME = re.compile(
-    rf"^[ \t]*{_NUMBER}[ \t]*{_METRIC_VOLUME}\b[ \t]*"
-    rf"\([ \t]*{_NUMBER}[ \t]*{_CUSTOMARY_VOLUME}\b\.?[ \t]*\){_NET_END}",
-    re.IGNORECASE | re.MULTILINE,
+    rf"^[ \t]*{_QUANTITY}[ \t]*{_METRIC_VOLUME}\b[ \t]*(?:\n[ \t]*)?"
+    rf"\([ \t]*(?P<secondary>{_NUMBER})[ \t]*{_CUSTOMARY_VOLUME}\b\.?[ \t]*\){_NET_END}",
+    _LINE_FLAGS,
 )
 _BARE_WEIGHT = re.compile(
-    rf"[ \t]*{_NUMBER}[ \t]*{_WEIGHT_UNIT}(?:[ \t]*\([ \t]*{_NUMBER}[ \t]*{_WEIGHT_UNIT}[ \t]*\))?"
-    r"[ \t]*\.?[ \t]*",
-    re.IGNORECASE,
+    rf"^[ \t]*{_QUANTITY}[ \t]*{_WEIGHT_UNIT}\b(?:{_SECOND_MEASURE})?{_NET_END}",
+    _LINE_FLAGS,
 )
-_FRONT_PANEL = r"(?:front(?:[ \t]+panel)?|principal[ \t]+display[ \t]+panel|pdp)"
 _FRONT_HEADING = re.compile(
-    rf"[ \t]*{_FRONT_PANEL}[ \t]*:?[ \t]*", re.IGNORECASE,
+    rf"[ \t]*{FRONT_PANEL}[ \t]*:?[ \t]*", re.IGNORECASE,
 )
 _BODY_SECTION = (
     r"(?:supplement[ \t]+facts|nutrition[ \t]+facts|"
     r"(?:(?:suggested|recommended)[ \t]+)?(?:directions?|use|usage|dosage)|"
-    r"warnings?|cautions?|precautions?|storage|other[ \t]+information|(?:other[ \t]+)?ingredients|"
-    r"(?:information|info|back|rear|side)[ \t]+panel|"
+    r"warnings?|cautions?|precautions?|storage|other[ \t]+information|other[ \t]+ingredients|"
+    r"ingredients(?![ \t]*(?:[|;][ \t]*)?(?:amount[ \t]+per|each[ \t]+))|"
+    rf"{OTHER_PANELS}|"
     r"(?:distributed|packed|manufactured)[ \t]+(?:by|for)|"
     r"(?:(?:for[ \t]+)?adults[:,]?[ \t]+)?(?:take|chew|swallow|mix))"
 )
@@ -116,7 +137,7 @@ _IDENTITY = re.compile(
 )
 _SERVING_LABEL = r"serv(?:ing|\.)?[ \t]+size"
 _AMOUNT_LABEL = (
-    rf"(?:amount[ \t]+per[ \t]+(?:serving|(?:{_NUMBER}[ \t]*)?{_SERVING_UNIT})"
+    rf"(?:amount[ \t]+per[ \t]+(?:serving|(?:{_QUANTITY}[ \t]*)?{_SERVING_UNIT})"
     rf"|each[ \t]+{_SERVING_UNIT}[ \t]+contains)"
 )
 _FACTS_TITLE = re.compile(
@@ -125,7 +146,7 @@ _FACTS_TITLE = re.compile(
 )
 _ROW_START = r"(?:^|[:;|])[ \t]*"
 _FACTS_END = re.compile(
-    rf"{_ROW_START}(?:{_BODY_SECTION}|{_FRONT_PANEL})\b", re.IGNORECASE | re.MULTILINE,
+    rf"{_ROW_START}(?:{_BODY_SECTION}|{FRONT_PANEL})\b", _LINE_FLAGS,
 )
 _SERVING_SIZE = re.compile(
     rf"{_ROW_START}{_SERVING_LABEL}[ \t]*:?[ \t]*(?:\n[ \t]*)?"
@@ -134,7 +155,14 @@ _SERVING_SIZE = re.compile(
     r"(?:per|in)[ \t]+(?:the[ \t]+)?(?:containers?|bottles?|packages?)\b)",
     re.IGNORECASE | re.MULTILINE,
 )
-_AMOUNT_HEADING = re.compile(rf"{_ROW_START}{_AMOUNT_LABEL}\b", re.IGNORECASE | re.MULTILINE)
+_INGREDIENT_COLUMN = r"(?:dietary[ \t]+)?(?:ingredients?|nutrients?)"
+_DV_COLUMN = r"(?:%|percent)[ \t]*(?:of[ \t]+)?(?:daily[ \t]+value|dv)(?:[ \t]*\([ \t]*dv[ \t]*\))?"
+_COLUMN_SEPARATOR = r"(?:[ \t]+|[ \t]*[|;][ \t]*)"
+_AMOUNT_HEADING = re.compile(
+    rf"{_ROW_START}(?:{_INGREDIENT_COLUMN}{_COLUMN_SEPARATOR})?{_AMOUNT_LABEL}\b[ \t]*:?"
+    rf"(?:{_COLUMN_SEPARATOR}{_DV_COLUMN}[ \t]*[*†‡]?)?[ \t]*(?=$|[;|])",
+    _LINE_FLAGS,
+)
 _STATE = (
     r"(?:AL|AK|AZ|AR|CA|CO|CT|DE|DC|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|"
     r"MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|"
@@ -157,9 +185,18 @@ _CONTACT_BREAK = re.compile(r"[;|!?]|(?<!\b[A-Z])(?<!\btel)\.(?=[ \t]+[A-Z])", r
 _CONTACT_LABEL = re.compile(r"[ \t]*(?:(?:phone|telephone|tel\.?|call|address)[ \t]*:?)?[ \t]*", re.IGNORECASE)
 _ADVERSE_TERM = r"(?:adverse[ \t-]+(?:events?|reactions?)|side[ \t-]+effects?)"
 _REPORTING_PURPOSE = re.compile(
-    rf"\b(?:report(?:ing)?|for|about|regarding)[ \t]+"
+    rf"\breport(?:ing)?[ \t]+"
     rf"(?:(?:a|an|any|suspected|serious)[ \t]+)*{_ADVERSE_TERM}\b"
-    rf"|\b{_ADVERSE_TERM}(?:[ \t]+(?:reports?|reporting|hotline|contact|line)\b|[ \t]*:)",
+    rf"|\b{_ADVERSE_TERM}[ \t]+(?:reports?|reporting)\b",
+    re.IGNORECASE,
+)
+_ADVERSE_TOPIC = re.compile(rf"\b(?:for|about|regarding)[ \t]+(?:serious[ \t]+)?{_ADVERSE_TERM}\b", re.IGNORECASE)
+_THIRD_PARTY_CONTACT = re.compile(
+    r"\b(?:a|the|your|call|phone|contact|to)[ \t]+(?:doctor|physician|clinician|pharmacist|"
+    r"health[ \t]*care[ \t]+(?:provider|professional))\b"
+    r"|\b(?:to|call|contact|at|with)[ \t]+(?:the[ \t]+)?"
+    r"(?:fda|food[ \t]+and[ \t]+drug[ \t]+administration|cdc|health[ \t]+department)\b"
+    r"|\b(?:medwatch|poison[ \t]+control(?:[ \t]+center)?)\b",
     re.IGNORECASE,
 )
 _OTHER_CONTACT_PURPOSE = re.compile(
@@ -209,33 +246,25 @@ def _match_identity(text: str) -> tuple[str, tuple[tuple[int, int], ...]]:
     return "missing", ()
 
 
+def _net_amounts_are_positive(match: re.Match) -> bool:
+    secondary = match["secondary"]
+    return is_positive_quantity(match["quantity"]) and (secondary is None or is_positive_quantity(secondary))
+
+
 def _match_net_quantity(text: str) -> tuple[str, tuple[tuple[int, int], ...]]:
-    explicit = _EXPLICIT_NET.search(text)
     ambiguous = ()
-    for line, offset, marked_front in _front_lines(text):
-        if explicit and explicit.start() <= offset:
-            break
-        bare = _BARE_NET.match(text, offset)
-        if not bare and marked_front:
-            bare = _PAIRED_VOLUME.match(text, offset)
-        if bare:
-            return "present", (bare.span(),)
-        weight = _BARE_WEIGHT.fullmatch(line)
-        if weight and not ambiguous:
-            ambiguous = ((offset + weight.start(), offset + weight.end()),)
-    if explicit:
-        return "present", (explicit.span(),)
+    for _, offset, marked_front in _front_lines(text):
+        patterns = (_EXPLICIT_NET, _SUFFIX_NET, _BARE_NET)
+        if marked_front:
+            patterns += (_PAIRED_VOLUME,)
+        for pattern in patterns:
+            match = pattern.match(text, offset)
+            if match and _net_amounts_are_positive(match):
+                return "present", (match.span(),)
+        weight = _BARE_WEIGHT.match(text, offset)
+        if weight and not ambiguous and _net_amounts_are_positive(weight):
+            ambiguous = (weight.span(),)
     return ("review", ambiguous) if ambiguous else ("missing", ())
-
-
-def _has_positive_quantity(quantity: str) -> bool:
-    positive = False
-    for part in quantity.replace("⁄", "/").split():
-        numerator, _, denominator = part.partition("/")
-        if denominator and not denominator.strip("0"):
-            return False
-        positive = positive or any(ch in "123456789¼½¾⅓⅔⅛⅜⅝⅞" for ch in numerator)
-    return positive
 
 
 def _match_facts_cue(text: str, cue: re.Pattern) -> tuple[str, tuple[tuple[int, int], ...]]:
@@ -247,7 +276,7 @@ def _match_facts_cue(text: str, cue: re.Pattern) -> tuple[str, tuple[tuple[int, 
     end = boundary.start() if boundary else len(text)
     for match in cue.finditer(text[start:end]):
         quantity = match.groupdict().get("quantity")
-        if quantity is None or _has_positive_quantity(quantity):
+        if quantity is None or is_positive_quantity(quantity):
             return "present", ((start + match.start(), start + match.end()),)
     return "missing", ()
 
@@ -289,7 +318,7 @@ def _match_adverse_contact(text: str) -> tuple[str, tuple[tuple[int, int], ...]]
             evidence = ((purpose_start, line_end),)
             if unrelated or foreign or _NEGATED_REPORTING.search(purpose):
                 return "review", confirmed + evidence
-            if uncertain:
+            if uncertain or _THIRD_PARTY_CONTACT.search(purpose):
                 if not ambiguous:
                     ambiguous = evidence
                 continue
@@ -302,7 +331,8 @@ def _match_adverse_contact(text: str) -> tuple[str, tuple[tuple[int, int], ...]]
     for line in re.finditer(r"[^\n]+", text):
         for clause in _CONTACT_BREAK.split(line.group()):
             if _NEGATED_REPORTING.search(clause) or (
-                _REPORTING_PURPOSE.search(clause) and _EXPLICIT_FOREIGN.search(clause)
+                _EXPLICIT_FOREIGN.search(clause)
+                and (_REPORTING_PURPOSE.search(clause) or _ADVERSE_TOPIC.search(clause))
             ):
                 return "review", confirmed + (line.span(),)
     if confirmed:
@@ -344,9 +374,9 @@ RULES = (
         "Look for a count, weight, or volume declaration for the whole package.",
         (_cfr("101.7", "(a), (f)-(j)"), _guide("iii", "net-quantity-contents", "questions 1-3, 9")),
         matcher=_match_net_quantity,
-        context="Put a bare count or fluid-ounce declaration before the first body section. Mark the front "
-        "panel for metric-first paired volume. Weight without a net declaration needs review. Check the actual amount, "
-        "placement, type size and required units. The older FDA guide cites "
+        context="Transcribe the declaration before the first body section or under a front-panel marker. "
+        "Mark the front panel for metric-first paired volume. Weight without a net declaration needs "
+        "review. Check the actual amount, placement, type size and required units. The older FDA guide cites "
         "former 21 CFR 101.105, now 21 CFR 101.7.",
     ),
     Rule(
@@ -376,7 +406,10 @@ RULES = (
         "US-AMOUNT-HEADING",
         "Per-serving amount heading",
         "Look for Amount Per Serving or a heading that identifies the serving in terms of the product's form.",
-        (_facts("(b)(2)(i)(A), (b)(3)(i), and (e)(7)"), _guide("iv", "nutrition-labeling", "questions 16-18, 29-30")),
+        (
+            _facts("(b)(2)(i)(A), (b)(2)(iii)(A), (b)(3)(i), and (e)(7)"),
+            _guide("iv", "nutrition-labeling", "questions 16-18, 29-30"),
+        ),
         matcher=_match_amount_heading,
         context="The checker screens the first recognizable Supplement Facts section. Check that the "
         "heading matches the actual serving and that the label gives the required "
@@ -392,8 +425,8 @@ RULES = (
             Source("NANPA NPA database, in-service US geographic assignments", _NPA_REPORTS, _REVIEWED),
         ),
         matcher=_match_adverse_contact,
-        context="FDA recommends stating the reporting purpose. General contacts, uncertain phone origins "
-        "and contradictory or foreign reporting instructions need review. "
+        context="FDA recommends stating the reporting purpose. General, clinician and agency contacts, "
+        "uncertain phone origins and contradictory or foreign reporting instructions need review. "
         "Confirm that the number or full address is domestic, belongs to the responsible person "
         "and can receive serious adverse event reports.",
     ),

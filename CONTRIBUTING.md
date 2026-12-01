@@ -22,4 +22,6 @@ python -m pip install 'PyMuPDF==1.26.5'
 python examples/render_preview.py
 ```
 
-The example check compares the preview's recorded source hash with the committed US gap PDF. The publication scan checks UTF-8 text, PDF text, metadata and links, and the contents of reachable Git file versions. Use a full checkout to cover the complete history available from its refs. It flags common local path and credential patterns. Inspect rendered assets and fixture contacts during review.
+The example check compares the preview's recorded source hash with the committed US gap PDF. With PyMuPDF installed, `python examples/render_preview.py --check` also compares the committed artwork with a fresh render. CI runs both checks.
+
+The publication scan checks UTF-8 text, PDF text, metadata and links in the working tree, staged blobs and reachable Git history. Use a full checkout to cover the complete history available from its refs. It flags common local paths and credentials, email addresses, and labeled private phone and address fields. Use reserved example domains and fictional number ranges in test data. Inspect rendered assets and fixture contacts during review.

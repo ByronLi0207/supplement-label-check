@@ -4,6 +4,7 @@ import re
 from typing import Iterator, Optional
 
 from .rules import Rule, Source, Span
+from .transcript import FRONT_PANEL, OTHER_PANELS, is_positive_quantity
 
 
 _ACCESSED = "2026-12-01"
@@ -58,12 +59,9 @@ _EXPIRY_HEADING = (
     r"date[ \t]+(?:de[ \t]+p[ée]remption|d['’]expiration)|p[ée]remption)"
 )
 _LOT_HEADING = r"(?:lot(?:[ \t]+(?:number|no\.?|n[°º]))?|\(L\)|n[°ºo][ \t]+de[ \t]+lot)"
-_LOT_VALUE = r"(?!(?:number|no)(?:[. \t:]|$))[A-Z0-9][A-Z0-9-]*\b"
-_LOT_PLACEHOLDER = (
-    r"(?:(?:available[ \t]+)?(?:on|upon)[ \t]+request|(?:disponible[ \t]+)?sur[ \t]+demande|"
-    r"pending|tbd|n/a|unknown|[àa][ \t]+d[ée]terminer|"
-    r"see[ \t]+(?:package|label|bottle|carton))"
-)
+_LOT_VALUE = r"[A-Z0-9]+(?:[-._/]+[A-Z0-9]+)*"
+_LOT_PLACEHOLDER = r"(?:pending|tbd|n/a|unknown|unassigned|inconnue?)"
+_LOT_LABEL_FRAGMENT = r"(?:number|no|n[°º])"
 _MONTH = (
     r"(?:0?[1-9]|1[0-2]|ja|fe|mr|al|ma|jn|jl|au|se|oc|no|de|"
     r"jan(?:uary|vier)?|f[ée]v(?:rier)?|feb(?:ruary)?|mar(?:ch|s)?|apr(?:il)?|avr(?:il)?|"
@@ -95,18 +93,29 @@ _STORAGE = (
     r"conservation|entreposage|stockage)",
 )
 _DIRECTIONS = (r"directions?|(?:recommended[ \t]+)?dose|dosage", r"mode[ \t]+d['’]emploi|posologie")
-_CONTACT_HEADING = r"(?:questions[ \t]*\?|contact(?:[ \t]+information)?|coordonn[ée]es|renseignements)"
+_CONTACT = (
+    r"questions(?:[ \t]*\?)?|contact(?:[ \t]+information)?",
+    r"questions(?:[ \t]*\?)?|(?:coordonn[ée]es|renseignements)(?:[ \t]+de[ \t]+contact)?|"
+    r"informations?[ \t]+de[ \t]+contact|contactez[- \t]+nous",
+)
+_RISK = (
+    r"warnings?|cautions?|precautions?|contra[-‑ \t]?indications?|allergens?|risks?|"
+    r"adverse[ \t]+(?:effects?|reactions?)|side[ \t]+effects?|mises?[ \t]+en[ \t]+garde|"
+    r"pr[ée]cautions?|contre[-‑ \t]?indications?|allerg[èe]nes?|risques?|"
+    r"(?:effets?|r[ée]actions?)[ \t]+ind[ée]sirables?"
+)
 _NET_HEADING = (
     r"net(?:[ \t]+(?:amount|contents?|quantity|weight|wt\.?|volume))?",
     r"quantit[ée][ \t]+nette|contenu[ \t]+net|poids[ \t]+net|volume[ \t]+net",
 )
 _FRONT_PANEL = (
-    r"principal[ \t]+display[ \t]+panel|front[ \t]+panel",
+    FRONT_PANEL,
     r"espace[ \t]+principal|panneau[ \t]+(?:principal|avant)|face[ \t]+avant",
 )
 _NON_FRONT_PANEL = (
-    r"(?:back|rear|side|information)[ \t]+panel",
-    r"(?:panneau|face)[ \t]+(?:arri[èe]re|lat[ée]rale?|d['’]informations?|de[ \t]+renseignements)",
+    OTHER_PANELS,
+    r"(?:panneau|face)[ \t]+(?:arri[èe]re|lat[ée]rale?|d['’]informations?|de[ \t]+renseignements|"
+    r"(?:de[ \t]+)?(?:gauche|droite)|lat[ée]rale?[ \t]+(?:gauche|droite))",
 )
 _PACKAGE = r"(?:bottles?|containers?|packages?|flacons?|bouteilles?|bo[îi]tes?|emballages?)"
 _PACKAGE_REFERENCE = (
@@ -138,10 +147,11 @@ def _panel_heading(heading: tuple[str, str]) -> str:
 
 _FRONT_HEADING = _panel_heading(_FRONT_PANEL)
 _NON_FRONT_HEADING = _panel_heading(_NON_FRONT_PANEL)
+_CONTACT_HEADING = _bilingual_heading(_CONTACT)
 _USES_BOUNDARY = rf"{_bilingual_heading(_USES)}(?=[ \t]*(?:\([^\n)]*\)[ \t]*)?(?:[:/|–—-]|$))"
 _BODY_HEADING = (
     rf"(?:{_section_items(_MEDICINAL, _NON_MEDICINAL, _DIRECTIONS, _STORAGE)}|{_USES_BOUNDARY}|"
-    rf"{_CONTACT_HEADING}|warnings?|cautions?|allergens?|allerg[èe]nes?|mises?[ \t]+en[ \t]+garde|"
+    rf"{_CONTACT_HEADING}|{_RISK}|"
     r"other[ \t]+information|autres[ \t]+renseignements|product[ \t]+facts|info[- ]produit|"
     r"drug[ \t]+facts|info[- ]m[ée]dicament)"
 )
@@ -161,12 +171,14 @@ _NET_ALTERNATE = (
     rf"(?:[ \t]*\([ \t]*{_NET_VALUE}\.?[ \t]*\)|"
     rf"[ \t]*/[ \t]*(?:{_NET_VALUE}|{_COUNT_UNIT}\b))"
 )
+_CONTINUATION_SPACE = r"(?:[ \t]+|[ \t]*\n[ \t]*)"
 _PER_UNIT_CONTINUATION = (
-    rf"\n[ \t]*(?:\([ \t]*)?(?:per|par|/|for[ \t]+each|pour[ \t]+chaque)[ \t]*"
-    rf"(?:dosage[ \t]+units?|servings?|portions?|unit[ée]s?(?:[ \t]+posologiques?)?|{_COUNT_UNIT})\b"
+    rf"\n[ \t]*(?:\([ \t]*)?(?:/|(?:per|par|for[ \t]+each|pour[ \t]+chaque)\b)"
+    rf"{_CONTINUATION_SPACE}?(?:[^\W\d_]+{_CONTINUATION_SPACE}){{0,3}}(?:{_NUMBER}[ \t]+)?"
+    rf"(?:dosage[ \t]+units?|servings?|portions?|unit[ée]s?|days?|jours?|{_COUNT_UNIT}|{_WEIGHT_OR_VOLUME})\b"
 )
 _NET_DECLARATION = (
-    rf"{_NET_VALUE}{_NET_ALTERNATE}?(?:[ \t]*{_PACKAGE_REFERENCE})?"
+    rf"(?P<quantity>{_NET_VALUE}{_NET_ALTERNATE}?)(?:[ \t]*{_PACKAGE_REFERENCE})?"
     rf"[ \t]*\.?[ \t]*$(?!{_PER_UNIT_CONTINUATION})"
 )
 _EXPLICIT_NET_AMOUNT = re.compile(
@@ -176,8 +188,7 @@ _EXPLICIT_NET_AMOUNT = re.compile(
 )
 _STANDALONE_NET_AMOUNT = re.compile(rf"^[ \t]*{_NET_DECLARATION}", _FLAGS)
 _LOT_DECLARATION = re.compile(
-    rf"^[ \t]*{_LOT_HEADING}(?=[ \t:.-])[ \t]*(?::|\.|[-–])?[ \t]*"
-    rf"(?:(?P<placeholder>{_LOT_PLACEHOLDER})(?![\w-])|{_LOT_VALUE})",
+    rf"^[ \t]*{_LOT_HEADING}(?=[ \t:.-])[ \t]*(?::|\.|[-–])?[ \t]*(?P<value>[^\n]+)$",
     _FLAGS,
 )
 _PACKAGE_QUALIFIER = rf"[ \t]*(?:\n[ \t]*)?{_PACKAGE_REFERENCE}"
@@ -185,6 +196,16 @@ _DOSE_VALUE = (
     rf"\b{_NUMBER}[ \t]*(?:\n[ \t]*(?!{_NEXT_HEADING}{_HEADING_END}))?{_DOSE_UNIT}\b"
     rf"(?!{_PACKAGE_QUALIFIER})"
 )
+_DOSE_AMOUNT = re.compile(_DOSE_VALUE, _FLAGS)
+_DOSE_NEGATION = re.compile(
+    r"\b(?:do[ \t\n]+not|don['’]t|never|no[ \t\n]+more[ \t\n]+than|"
+    r"(?:ne[ \t\n]+|n['’])(?:[^\W\d_]+[ \t\n]+){0,4}(?:pas|jamais)|"
+    r"pas[ \t\n]+plus[ \t\n]+de|sans[ \t\n]+d[ée]passer)\b",
+    _FLAGS,
+)
+_CLAUSE_END = re.compile(r"(?<![0-9])\.|\.(?![0-9])|[!?;]|\b(?:but|mais)\b", _FLAGS)
+_SECTION_CONTENT = rf"(?![ \t]*(?:$|{_NEXT_HEADING}{_HEADING_END}))"
+_WRAPPED_START = r"(?::[ \t]*(?:\n[ \t]*)?|\n[ \t]*)"
 
 
 def _front_segments(text: str) -> Iterator[tuple[int, int, bool]]:
@@ -199,11 +220,19 @@ def _front_segments(text: str) -> Iterator[tuple[int, int, bool]]:
         yield start, len(text), labelled
 
 
+def _first_positive_amount(matches: Iterator[re.Match[str]]) -> Optional[re.Match[str]]:
+    for match in matches:
+        quantities = re.findall(_NUMBER, match["quantity"])
+        if all(is_positive_quantity(quantity) for quantity in quantities):
+            return match
+    return None
+
+
 def _net_amount_cue(text: str) -> tuple[str, tuple[Span, ...]]:
-    explicit = _EXPLICIT_NET_AMOUNT.search(text)
+    explicit = _first_positive_amount(_EXPLICIT_NET_AMOUNT.finditer(text))
     ambiguous = None
     for start, end, labelled in _front_segments(text):
-        amount = _STANDALONE_NET_AMOUNT.search(text, start, end)
+        amount = _first_positive_amount(_STANDALONE_NET_AMOUNT.finditer(text, start, end))
         if amount is None:
             continue
         if labelled or re.search(_PRODUCT_NUMBER, text[start:end], _FLAGS):
@@ -218,23 +247,51 @@ def _net_amount_cue(text: str) -> tuple[str, tuple[Span, ...]]:
 
 
 def _lot_number_cue(text: str) -> tuple[str, tuple[Span, ...]]:
-    placeholder = None
+    ambiguous = None
     for declaration in _LOT_DECLARATION.finditer(text):
-        if not declaration["placeholder"]:
+        value = declaration["value"].strip().removesuffix(".")
+        if not value.strip(" \t.:-–") or re.fullmatch(_LOT_LABEL_FRAGMENT, value, _FLAGS):
+            continue
+        if re.fullmatch(_LOT_VALUE, value, _FLAGS) and not re.fullmatch(_LOT_PLACEHOLDER, value, _FLAGS):
             return "present", (declaration.span(),)
-        if placeholder is None:
-            placeholder = declaration.span()
-    return ("review", (placeholder,)) if placeholder else ("missing", ())
+        if ambiguous is None:
+            ambiguous = declaration.span()
+    return ("review", (ambiguous,)) if ambiguous else ("missing", ())
+
+
+def _section_prefix(heading: tuple[str, str]) -> str:
+    return rf"^[ \t]*{_bilingual_heading(heading)}(?:[ \t]+\([^\n]*\))?[ \t]*"
 
 
 def _section_value(heading: tuple[str, str], value: str, *, wrapped: bool = False) -> str:
-    prefix = rf"^[ \t]*{_bilingual_heading(heading)}(?:[ \t]+\([^\n]*\))?[ \t]*"
-    content = rf"(?![ \t]*(?:$|{_NEXT_HEADING}{_HEADING_END}))"
+    prefix = _section_prefix(heading)
     if wrapped:
-        separator = r"(?::[ \t]*(?:\n[ \t]*)?|\n[ \t]*)"
-        preceding_lines = rf"(?:{content}[^\n]+\n)*?"
-        return rf"{prefix}{separator}{preceding_lines}{content}[^\n]*{value}"
-    return rf"{prefix}(?::[ \t]*|\n)[ \t]*(?:\n[ \t]*)?{content}[^\n]*{value}"
+        preceding_lines = rf"(?:{_SECTION_CONTENT}[^\n]+\n)*?"
+        return rf"{prefix}{_WRAPPED_START}{preceding_lines}{_SECTION_CONTENT}[^\n]*{value}"
+    return rf"{prefix}(?::[ \t]*|\n)[ \t]*(?:\n[ \t]*)?{_SECTION_CONTENT}[^\n]*{value}"
+
+
+_DIRECTION_BLOCK = re.compile(
+    rf"{_section_prefix(_DIRECTIONS)}{_WRAPPED_START}(?P<body>(?:{_SECTION_CONTENT}[^\n]+(?:\n|$))+)",
+    _FLAGS,
+)
+
+
+def _direction_cue(text: str) -> tuple[str, tuple[Span, ...]]:
+    ambiguous = None
+    for block in _DIRECTION_BLOCK.finditer(text):
+        previous_end, body_end = block.span("body")
+        negated = False
+        for amount in _DOSE_AMOUNT.finditer(text, previous_end, body_end):
+            clauses = _CLAUSE_END.split(text[previous_end:amount.start()])
+            negated = (negated and len(clauses) == 1) or bool(_DOSE_NEGATION.search(clauses[-1]))
+            span = (block.start(), amount.end())
+            if not negated:
+                return "present", (span,)
+            if ambiguous is None:
+                ambiguous = span
+            previous_end = amount.end()
+    return ("review", (ambiguous,)) if ambiguous else ("missing", ())
 
 
 _DOMAIN_LABEL = r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?"
@@ -243,6 +300,7 @@ _EMAIL = rf"[a-z0-9._%+-]+@{_DOMAIN}"
 _PHONE = r"(?:\+?1[ .-]?)?(?:\([0-9]{3}\)|[0-9]{3})[ .-]?[0-9]{3}[ .-]?[0-9]{4}(?![0-9])"
 _WEBSITE = rf"(?:https?://)?{_DOMAIN}(?::[0-9]+)?(?:[/?#][^\s<>]*)?"
 _CONTACT_LABEL = r"(?:phone|t[ée]l[ée]phone|telephone|e-?mail|courriel|website|site[ \t]+web)"
+_CONTACT_SEPARATOR = r"(?:[ \t]*[?:][ \t]*(?:\n[ \t]*)?|[ \t]*\n[ \t]*|[ \t]+)"
 _CONTACT_END = r"(?=$|[ \t,;)\]]|\.(?=[ \t]|$))"
 
 
@@ -293,9 +351,9 @@ RULES = (
         sources=(_reg("93", "section 93(e)"), _guide("a2.1", "section 2.1, Tables 2 and 3")),
         matcher=_net_amount_cue,
         context=(
-            "The earliest qualifying whole-container declaration is shown. A standalone quantity "
-            "needs evidence of front-panel context. A named net declaration is detectable on any "
-            "panel. Verify placement and any paired measurements on the package."
+            "The earliest qualifying positive whole-container declaration is shown. A standalone "
+            "quantity needs evidence of front-panel context. A named net declaration is detectable "
+            "on any panel. Verify placement and any paired measurements on the package."
         ),
     ),
     Rule(
@@ -308,8 +366,8 @@ RULES = (
         ),
         matcher=_lot_number_cue,
         context=(
-            "Placeholder wording needs manual review. Confirm that the code identifies the batch "
-            "and appears on the required labels."
+            "Placeholder wording or an ambiguous code needs manual review. Confirm that the code "
+            "identifies the batch and appears on the required labels."
         ),
     ),
     Rule(
@@ -345,10 +403,11 @@ RULES = (
             _reg("93.1", "sections 93.1(14), 93.4(f) and 93.6(1)(f)"),
             _guide("a2.4", "section 2.4, Table 6.e"),
         ),
-        groups=((_section_value(_DIRECTIONS, _DOSE_VALUE, wrapped=True),),),
+        matcher=_direction_cue,
         context=(
-            "The search stays within the directions block. Verify the dose, frequency, target "
-            "population and duration, if specified, against the licence."
+            "The search stays within the directions block. A quantity found only in a negated "
+            "instruction needs manual review. Verify the dose, frequency, target population "
+            "and duration, if specified, against the licence."
         ),
     ),
     Rule(
@@ -371,7 +430,7 @@ RULES = (
             _guide("a2.4", "section 2.4, Table 6.h"),
         ),
         groups=((
-            rf"^[ \t]*{_CONTACT_HEADING}[ \t]*:?[ \t]*(?:\n[ \t]*)?"
+            rf"^[ \t]*{_CONTACT_HEADING}{_CONTACT_SEPARATOR}"
             rf"(?:{_CONTACT_LABEL}[ \t]*:[ \t]*)?(?:{_PHONE}|{_EMAIL}|{_WEBSITE}){_CONTACT_END}",
         ),),
         context="Verify the responsible party and actual contact channel. A former-regime address may differ.",

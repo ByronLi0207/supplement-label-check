@@ -62,6 +62,10 @@ def test_directions_and_empty_headings_do_not_supply_quantities():
         ("Net 32 fl oz (1 qt)", "US-NET-QUANTITY"),
         ("6 oz Net wt. (170 g)", "US-NET-QUANTITY"),
         ("Front Panel:\n120 mL (4 fl oz)", "US-NET-QUANTITY"),
+        ("60 capsules per bottle", "US-NET-QUANTITY"),
+        ("Net Contents: 2 packets (10 g each)", "US-NET-QUANTITY"),
+        ("Net wt. 5.2 oz\n(147 g)", "US-NET-QUANTITY"),
+        ("Net wt. 1 1/2 oz (42.5 g)", "US-NET-QUANTITY"),
         ("Supplement Facts; Serv size 2 tablets", "US-SERVING-SIZE"),
         ("Supplement Facts\nEach Tablet Contains", "US-AMOUNT-HEADING"),
         ("Supplement Facts\nAmount per 2 Tablets", "US-AMOUNT-HEADING"),
@@ -71,10 +75,15 @@ def test_directions_and_empty_headings_do_not_supply_quantities():
         ("Supplement Facts\nServing Size 0.5 mL", "US-SERVING-SIZE"),
         ("Supplement Facts\nServing Size ½ teaspoonful", "US-SERVING-SIZE"),
         ("Supplement Facts | Amount per 2 Capsules", "US-AMOUNT-HEADING"),
+        ("Supplement Facts:\nAmount Per Serving     % DV", "US-AMOUNT-HEADING"),
+        ("Supplement Facts:\nDietary Ingredient | Amount per 2 capsules | % Daily Value", "US-AMOUNT-HEADING"),
+        ("Supplement Facts:\nIngredients  Amount Per Serving    % DV", "US-AMOUNT-HEADING"),
+        ("Supplement Facts:\nEach Tablet Contains:     Percent Daily Value", "US-AMOUNT-HEADING"),
         ("To report a serious adverse event, call +1 (202) 555-0147", "US-ADVERSE-EVENT-CONTACT"),
         ("Adverse event reporting:\nPhone: (202) 555-0147", "US-ADVERSE-EVENT-CONTACT"),
         ("Adverse event reporting:\nTelephone: (202) 555-0147", "US-ADVERSE-EVENT-CONTACT"),
         ("Report adverse events to:\nPO Box 101, Example Cove, OR 97000", "US-ADVERSE-EVENT-CONTACT"),
+        ("To report side effects, call (202) 555-0147.", "US-ADVERSE-EVENT-CONTACT"),
         (
             "To report adverse events, call (202) 555-0147. "
             "Do not take this product if you are unsure; ask a doctor about adverse events.",
@@ -98,6 +107,8 @@ def test_marketing_sentence_is_not_a_supplement_facts_heading():
         "Directions:\nAdults should take this supplement.",
         "Directions:\nNever take a dietary supplement.",
         "Back Panel:\nA dietary supplement",
+        "Left Panel:\nA dietary supplement",
+        "Right Panel:\nA dietary supplement",
     ],
 )
 def test_usage_statements_are_not_identity_cues(text):
@@ -118,6 +129,14 @@ def test_bare_dosage_in_the_body_is_not_package_quantity(heading):
         ("Wholesale orders only, call (202) 555-0147.", "missing"),
         ("Wholesale orders:\nPhone: (202) 555-0147", "missing"),
         ("Adverse events will be reviewed. Wholesale orders: (202) 555-0147", "missing"),
+        ("Call your doctor at (202) 555-0147 for side-effect advice.", "review"),
+        ("Call (202) 555-0147 for advice about side effects.", "review"),
+        ("For adverse events, call (202) 555-0147.", "review"),
+        ("Adverse events: (202) 555-0147.", "review"),
+        ("To report adverse events, call your doctor at (202) 555-0147.", "review"),
+        ("To report adverse events, phone clinician at (202) 555-0147.", "review"),
+        ("Report adverse events to FDA MedWatch at (202) 555-0147.", "review"),
+        ("Report adverse events to the health department at (202) 555-0147.", "review"),
         ("Do not use this phone to report adverse events: (202) 555-0147.", "review"),
         # Ofcom reserves London 020 7946 0000-0999 for drama.
         ("To report adverse events, telephone +44 20 7946 0123.", "review"),
@@ -161,7 +180,9 @@ def test_contextual_cue_ranges_point_to_the_actual_evidence():
     assert findings["US-ADVERSE-EVENT-CONTACT"].line_ranges == ((7, 8),)
 
 
-@pytest.mark.parametrize("heading", ["Directions:", "Back Panel", "Side Panel", "Information Panel:"])
+@pytest.mark.parametrize(
+    "heading", ["Directions:", "Back Panel", "Side Panel", "Information Panel:", "Left Panel:", "Right Panel:"],
+)
 def test_facts_cues_do_not_cross_panel_or_section_boundaries(heading):
     results = statuses(f"Supplement Facts\n{heading}\nServing Size 2 Capsules\nAmount Per Serving")
     assert results["US-FACTS-TITLE"] == "present"
@@ -203,6 +224,9 @@ def test_unqualified_front_panel_weight_needs_review():
         "Net Wt. 10 g\nper serving",
         "120 mL (4 fl oz) per dose",
         "4 fl oz per serving",
+        "2 capsules\nper daily serving",
+        "Net Wt. 10 g\n(0.35 oz)\nper daily serving",
+        "Net quantity: 2 capsules; per dose",
     ],
 )
 def test_per_dose_amounts_do_not_supply_net_quantity(wording):
@@ -214,3 +238,32 @@ def test_per_dose_amounts_do_not_supply_net_quantity(wording):
 )
 def test_invalid_serving_amounts_do_not_supply_serving_size(wording):
     assert statuses(f"Supplement Facts\nServing Size {wording}")["US-SERVING-SIZE"] == "missing"
+
+
+@pytest.mark.parametrize(
+    "wording",
+    ["0 capsules", "1/0 fl oz", "0 g (0 oz)", "Net: 0 g (0 oz)", "Net: 10 g (0 oz)", "120 mL (1/0 fl oz)"],
+)
+def test_invalid_declared_measures_do_not_supply_a_net_cue(wording):
+    assert statuses(f"Front Panel:\n{wording}")["US-NET-QUANTITY"] == "missing"
+
+
+@pytest.mark.parametrize("panel", ["Left Panel", "Right Panel"])
+@pytest.mark.parametrize("wording", ["60 Capsules", "Net Wt. 5.2 oz (147 g)"])
+def test_net_quantity_does_not_borrow_from_later_panels(panel, wording):
+    text = f"Front Panel:\nVitamin C Supplement\n{panel}:\n{wording}"
+    assert statuses(text)["US-NET-QUANTITY"] == "missing"
+
+
+@pytest.mark.parametrize(
+    "wording",
+    [
+        "Amount per serving changes when diluted.",
+        "Amount per serving appears on the side of the box.",
+        "Amount Per 0 Capsules",
+        "Amount Per 1/0 Capsules",
+        "Each Tablet Contains Several Natural Ingredients",
+    ],
+)
+def test_unqualified_amount_prose_or_invalid_measure_is_missing(wording):
+    assert statuses(f"Supplement Facts\n{wording}")["US-AMOUNT-HEADING"] == "missing"

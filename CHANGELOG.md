@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Share panel vocabulary and number validation across both markets. Close inherited cues at left and right panel markers and reject zero amounts, invalid fractions and wrapped per-dose qualifiers.
+- Bound Canadian ingredient and use cues at risk headings. Review deferred lot information and negated doses, and tighten bilingual contact heading matching.
+- Match complete US amount headings and review clinician or agency contacts and advice-only wording.
+- Scan staged blobs and additional privacy patterns, with explicit allowances for reserved example email domains and phone numbers.
+- Size the preview backdrop from its viewBox, compare the artwork with a fresh render in CI and add selectable evidence and gap text to the README.
+
 - Review contradictory US adverse-event instructions and phone numbers of uncertain domestic origin.
 - Reject per-dose net quantities and invalid US serving sizes, and recognize paired front-panel volume declarations.
 - Tighten US identity and Canadian directions, storage and lot cues. Document the input limit, bilingual separators and US facts-panel scope.

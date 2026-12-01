@@ -92,7 +92,7 @@ Verify the identifier and its correspondence to the product in the official lice
 
 Look for a count or a weight or volume declaration for the immediate container.
 
-The earliest qualifying whole-container declaration is shown. A standalone quantity needs evidence of front-panel context. A named net declaration is detectable on any panel. Verify placement and any paired measurements on the package.
+The earliest qualifying positive whole-container declaration is shown. A standalone quantity needs evidence of front-panel context. A named net declaration is detectable on any panel. Verify placement and any paired measurements on the package.
 
 - [Natural Health Products Regulations, section 93(e)](https://laws-lois.justice.gc.ca/eng/regulations/SOR-2003-196/FullText.html#s-93) (accessed 2026-12-01)
 - [Health Canada labelling guidance, section 2.1, Tables 2 and 3](https://www.canada.ca/en/health-canada/services/drugs-health-products/natural-non-prescription/legislation-guidelines/guidance-documents/labelling.html#a2.1) (accessed 2026-12-01)
@@ -105,7 +105,7 @@ The earliest qualifying whole-container declaration is shown. A standalone quant
 
 Look for a lot designation and its associated code.
 
-Placeholder wording needs manual review. Confirm that the code identifies the batch and appears on the required labels.
+Placeholder wording or an ambiguous code needs manual review. Confirm that the code identifies the batch and appears on the required labels.
 
 - [Natural Health Products Regulations, sections 90, 93.1(1)(d), 93.4(l) and 93.6(1)(l)](https://laws-lois.justice.gc.ca/eng/regulations/SOR-2003-196/FullText.html#s-90) (accessed 2026-12-01)
 - [Health Canada labelling guidance, section 2.2](https://www.canada.ca/en/health-canada/services/drugs-health-products/natural-non-prescription/legislation-guidelines/guidance-documents/labelling.html#a2.2) (accessed 2026-12-01)
@@ -144,7 +144,7 @@ The search ends at the next recognized section or panel heading or a blank line.
 
 Look for a directions or dose block with a numeric amount and a dosage unit.
 
-The search stays within the directions block. Verify the dose, frequency, target population and duration, if specified, against the licence.
+The search stays within the directions block. A quantity found only in a negated instruction needs manual review. Verify the dose, frequency, target population and duration, if specified, against the licence.
 
 - [Natural Health Products Regulations, sections 93.1(14), 93.4(f) and 93.6(1)(f)](https://laws-lois.justice.gc.ca/eng/regulations/SOR-2003-196/FullText.html#s-93.1) (accessed 2026-12-01)
 - [Health Canada labelling guidance, section 2.4, Table 6.e](https://www.canada.ca/en/health-canada/services/drugs-health-products/natural-non-prescription/legislation-guidelines/guidance-documents/labelling.html#a2.4) (accessed 2026-12-01)

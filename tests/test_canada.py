@@ -150,6 +150,28 @@ def test_non_front_panel_ends_implicit_net_and_ingredient_context(panel_heading)
     assert statuses(ingredient_text)["CA-06"] == "missing"
 
 
+@pytest.mark.parametrize(
+    "panel", ["Left panel:", "Right panel", "[Right panel]", "Panneau gauche:", "Face droite", "Panneau de droite"],
+)
+def test_left_and_right_panels_end_inherited_context(panel):
+    inputs = {
+        "CA-03": f"Front panel:\nNPN 00000000\n{panel}\n60 capsules",
+        "CA-06": f"Medicinal ingredients\nVitamin C\n{panel}\n100 mg",
+        "CA-07": f"Directions: Adults take\n{panel}\n2 capsules daily",
+        "CA-22": f"Uses:\n{panel}\nGeneral information.",
+    }
+    assert {rule: statuses(text)[rule] for rule, text in inputs.items()} == dict.fromkeys(inputs, "missing")
+
+
+@pytest.mark.parametrize(
+    "heading", ["Contraindications:", "Adverse reactions", "Precautions:", "Contre-indications:", "Effets ind\u00e9sirables"],
+)
+def test_risk_headings_bound_ingredient_and_use_sections(heading):
+    ingredient = statuses(f"Medicinal ingredients\nVitamin C\n{heading}\nAvoid taking 100 mg.")
+    use = statuses(f"Uses:\n{heading}\nDiscuss allergies before use.")
+    assert ingredient["CA-06"] == use["CA-22"] == "missing"
+
+
 def test_explicit_net_declaration_on_back_does_not_supply_ingredient_amount():
     findings = statuses("Medicinal ingredients\nVitamin C\nBack panel:\nNet 100 mg")
     assert findings["CA-03"] == "present"
@@ -174,9 +196,22 @@ def test_net_evidence_uses_earliest_eligible_declaration():
         "Quantit\u00e9 nette : 2 comprim\u00e9s par dose",
         "Poids net / Net weight : 10 g pour chaque portion",
         "Net amount: 2 capsules\nper dosage unit",
+        "Front panel:\n2 capsules\nper daily serving",
+        "Net amount: 2 capsules\nper recommended daily dose",
+        "Net amount: 2 capsules\nper daily\nserving",
+        "Quantit\u00e9 nette : 2 comprim\u00e9s\npour chaque portion quotidienne",
     ],
 )
 def test_net_amount_rejects_per_dose_and_per_serving_declarations(text):
+    assert statuses(text)["CA-03"] == "missing"
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["Net quantity: 0 capsules", "Front panel:\n0,00 mL", "Net volume: 120 mL (0 fl oz)",
+     "Net volume: 0 mL (4 fl oz)", "Net volume: 0 mL / 0 fl oz"],
+)
+def test_net_amount_requires_each_quantity_to_be_positive(text):
     assert statuses(text)["CA-03"] == "missing"
 
 
@@ -204,6 +239,9 @@ def test_net_amount_uses_complete_quantity_and_preserves_evidence(text, expected
         "Lot: pending",
         "N\u00b0 de lot : disponible sur demande",
         "Lot TBD",
+        "Lot: see bottom of bottle",
+        "Lot : voir sous le flacon",
+        "Lot: code to be printed",
     ],
 )
 def test_lot_placeholders_need_manual_review(text):
@@ -227,6 +265,18 @@ def test_contact_rejects_incomplete_tokens(contact):
     assert statuses(f"Questions? {contact}")["CA-09"] == "missing"
 
 
+@pytest.mark.parametrize("text", ["Contactless.example", "Contactinformation.example", "Coordonn\u00e9esweb.example"])
+def test_contact_heading_requires_a_delimiter(text):
+    assert statuses(text)["CA-09"] == "missing"
+
+
+@pytest.mark.parametrize(
+    "heading", ["Contact information / Coordonn\u00e9es:", "Coordonn\u00e9es | Contact:", "Questions? / Coordonn\u00e9es:"]
+)
+def test_contact_accepts_delimited_bilingual_headings(heading):
+    assert statuses(f"{heading}\nhelp.example")["CA-09"] == "present"
+
+
 @pytest.mark.parametrize(
     "contact", ["help.example.", "help@sample.example", "https://help.example/support", "T\u00e9l\u00e9phone : 613-555-0102"]
 )
@@ -244,6 +294,22 @@ def test_contact_accepts_complete_tokens(contact):
 )
 def test_directions_support_wrapped_instructions(text):
     assert statuses(text)["CA-07"] == "present"
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["Directions: Do not take 2 capsules.", "Directions:\nDo not exceed\n2 capsules daily.",
+     "Directions: Never use 2 teaspoons or 5 mL.", "Mode d'emploi : Ne prenez pas 2 comprim\u00e9s.",
+     "Directions: No more than 2 capsules.", "Mode d'emploi : Pas plus de 2 comprim\u00e9s."],
+)
+def test_negated_only_dose_needs_manual_review(text):
+    assert statuses(text)["CA-07"] == "review"
+
+
+def test_affirmative_dose_remains_detectable_after_a_negated_dose():
+    text = "Directions:\nDo not exceed 4 capsules.\nTake 2 capsules daily."
+    finding = next(finding for finding in evaluate(text, RULES) if finding.rule.id == "CA-07")
+    assert (finding.status, finding.line_ranges) == ("present", ((1, 3),))
 
 
 @pytest.mark.parametrize(

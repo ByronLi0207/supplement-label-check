@@ -64,7 +64,7 @@ First cue match at line 2
 
 Look for a count, weight, or volume declaration for the whole package.
 
-Put a bare count or fluid-ounce declaration before the first body section. Mark the front panel for metric-first paired volume. Weight without a net declaration needs review. Check the actual amount, placement, type size and required units. The older FDA guide cites former 21 CFR 101.105, now 21 CFR 101.7.
+Transcribe the declaration before the first body section or under a front-panel marker. Mark the front panel for metric-first paired volume. Weight without a net declaration needs review. Check the actual amount, placement, type size and required units. The older FDA guide cites former 21 CFR 101.105, now 21 CFR 101.7.
 
 First cue match at line 3
 
@@ -114,7 +114,7 @@ The checker screens the first recognizable Supplement Facts section. Check that 
 
 First cue match at line 8
 
-- [21 CFR 101.36(b)(2)(i)(A), (b)(3)(i), and (e)(7)](https://www.ecfr.gov/current/title-21/chapter-I/subchapter-B/part-101/subpart-C/section-101.36) (accessed 2026-12-01)
+- [21 CFR 101.36(b)(2)(i)(A), (b)(2)(iii)(A), (b)(3)(i), and (e)(7)](https://www.ecfr.gov/current/title-21/chapter-I/subchapter-B/part-101/subpart-C/section-101.36) (accessed 2026-12-01)
 - [FDA Dietary Supplement Labeling Guide, Chapter IV, questions 16-18, 29-30](https://www.fda.gov/food/dietary-supplements-guidance-documents-regulatory-information/dietary-supplement-labeling-guide-chapter-iv-nutrition-labeling) (accessed 2026-12-01)
 
 <a name="rule-us-adverse-event-contact"></a>
@@ -125,7 +125,7 @@ First cue match at line 8
 
 Look for a domestic phone or mailing address associated with adverse event reporting.
 
-FDA recommends stating the reporting purpose. General contacts, uncertain phone origins and contradictory or foreign reporting instructions need review. Confirm that the number or full address is domestic, belongs to the responsible person and can receive serious adverse event reports.
+FDA recommends stating the reporting purpose. General, clinician and agency contacts, uncertain phone origins and contradictory or foreign reporting instructions need review. Confirm that the number or full address is domestic, belongs to the responsible person and can receive serious adverse event reports.
 
 First cue match at line 16
 

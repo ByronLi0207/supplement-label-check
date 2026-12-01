@@ -4,7 +4,7 @@ Supplement Label Check turns a plain-text Canadian natural health product or US 
 
 Use it to organize a draft label review before handing the label and product records to a qualified reviewer. Each finding shows what to check, the official source and date consulted, and line ranges for the first matching text cues. The checker runs locally after installation. It sends no label text across the network and does not copy label text into the reports.
 
-Preview the applicability and follow-up section of the fictional US gap report. [Markdown report](examples/reports/us-gaps.md) · [Full PDF](examples/reports/us-gaps.pdf)
+The fictional US report finds the **Amount Per Serving** heading at **line 4**. It flags the **Serving Size** cue as missing so a reviewer can compare the directions with the original label. [Markdown report](examples/reports/us-gaps.md) · [Full PDF](examples/reports/us-gaps.pdf)
 
 ![Excerpt from page 1 of the fictional US gap report with applicability, follow-up and grouped manual checks](examples/reports/us-gaps-preview.svg)
 
@@ -22,7 +22,7 @@ In Windows PowerShell, activate with `.venv\Scripts\Activate.ps1`. Installation 
 
 ## Quick start
 
-Transcribe the packaging into a UTF-8 text file of up to 1 MiB (1,048,576 bytes). Start with the front panel and mark panel changes on their own lines. Keep each section heading next to its text and keep wrapped ingredient or dose lines together. Include all applicable panels and keep the artwork and licence documents for the human review.
+Transcribe the packaging into a UTF-8 text file of up to 1 MiB (1,048,576 bytes). Start with the front panel and put panel markers such as `Front panel`, `Back panel`, `Left panel`, `Right panel`, `Side panel` and `Information panel` on their own lines. Keep each section heading next to its text and keep wrapped ingredient or dose lines together. Include all applicable panels and keep the artwork and licence documents for the human review.
 
 <details>
 <summary>Example of a marked-up Canadian transcript</summary>
@@ -37,6 +37,7 @@ Medicinal ingredients:
 Vitamin C (ascorbic acid)
 100 mg per tablet
 
+Left panel:
 Directions:
 Use 1 tablet daily.
 Storage:
@@ -83,7 +84,7 @@ All four label transcripts are fictional and in English. The two cue-complete fi
 
 Start with the applicability links, then use the follow-up index for missing or ambiguous cues and the manual index for artwork and records checks. Both indexes link to individual findings.
 
-In the fictional US gap example, the report finds the amount heading at line 4 and flags the missing serving size. Line numbers below are for reference.
+These transcript lines are the source of the US example above. Line numbers are shown for reference.
 
 ```text
 3  Supplement Facts
@@ -109,6 +110,8 @@ python -m pip install --upgrade pip
 python -m pip install -e '.[dev]'
 sh scripts/check.sh
 ```
+
+To run the bilingual panel example with wrapped evidence, use `python -m pytest -q tests/test_cli.py -k wrapped_bilingual`.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the rule and fixture update workflow. The [proposal kit](proposal-kit/profile.md) contains draft freelance business materials.
 
