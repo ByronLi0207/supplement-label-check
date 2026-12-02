@@ -1,5 +1,25 @@
 # Supplement Label Check
 
+Supplement Label Check helps supplement teams screen draft Canadian natural health product and US dietary supplement label transcripts offline and prepare source-linked findings for a human reviewer.
+
+<img src="docs/portfolio/cover.png" width="440" alt="Fictional US gap report with 2 cues found, 4 cues not found, and 11 manual review items">
+
+The fictional US demo flagged **4 missing text cues**, found **2 cues**, and listed **11 manual-review items**. See the [committed demo output](examples/reports/us-gaps.md) and [PDF](examples/reports/us-gaps.pdf).
+
+## Try the fictional US demo
+
+Run from a checkout of this repository on macOS or Linux with Python 3.9 or later and [uv](https://docs.astral.sh/uv/getting-started/installation/). See [Installation](#installation) for Windows setup.
+
+```sh
+uv venv
+uv pip install --python .venv/bin/python .
+.venv/bin/supplement-label-check us examples/inputs/us-gaps.txt --output-dir demo/portfolio-us
+```
+
+Open `demo/portfolio-us/report.md` or `demo/portfolio-us/report.pdf` to see the findings and source links. Use a fresh `--output-dir` on subsequent runs.
+
+## Overview
+
 Supplement Label Check turns a plain-text Canadian natural health product or US dietary supplement label into a source-linked gap report in Markdown and PDF.
 
 Use it to organize a draft label review before handing the label and product records to a qualified reviewer. Each finding shows what to check and the official source and date consulted. The report includes line ranges for the first qualifying evidence when available. The checker runs locally after installation. It sends no label text across the network and does not copy label text into the reports.

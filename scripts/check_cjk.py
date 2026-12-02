@@ -5,13 +5,18 @@ from io import BytesIO
 import os
 from pathlib import Path
 import re
+from struct import unpack_from
 import subprocess
 
+from PIL import Image
 from pypdf import PdfReader
 from pypdf.errors import PdfReadError
 
 
 ROOT = Path(__file__).resolve().parents[1]
+PORTFOLIO_COVER = "docs/portfolio/cover.png"
+PNG_TEXT_CHUNKS = (b"tEXt", b"zTXt", b"iTXt")
+PNG_END = b"\x00\x00\x00\x00IEND\xae\x42\x60\x82"
 CJK = re.compile(
     "[\u1100-\u11ff\u2e80-\u2fdf\u2ff0-\u31ff\u3200-\u33ff"
     "\u3400-\u4dbf\u4e00-\u9fff\ua960-\ua97f\uac00-\ud7ff"
@@ -93,6 +98,36 @@ def _file_text(contents, *, is_pdf):
     )
 
 
+def _cover_text(contents):
+    with Image.open(BytesIO(contents), formats=("PNG",)) as image:
+        if image.size != (1600, 1200):
+            raise ValueError("Unexpected portfolio cover dimensions")
+        image.verify()
+
+    # Permit Chrome's image chunks and the PNG text formats that Pillow can scan.
+    # Reject opaque chunks and anything after the end marker.
+    offset = 8
+    text_chunks = 0
+    while offset < len(contents) - len(PNG_END):
+        length, kind = unpack_from(">I4s", contents, offset)
+        if kind in PNG_TEXT_CHUNKS:
+            text_chunks += 1
+        elif kind not in (b"IHDR", b"IDAT"):
+            raise ValueError("Unsupported PNG chunk")
+        offset += length + 12
+    if contents[offset:] != PNG_END:
+        raise ValueError("Invalid PNG end marker")
+
+    with Image.open(BytesIO(contents), formats=("PNG",)) as image:
+        image.load()
+        if len(image.text) != text_chunks:
+            raise ValueError("Unreadable or duplicate PNG text metadata")
+        return "\n".join(
+            field for key, value in image.text.items()
+            for field in (key, value, getattr(value, "lang", ""), getattr(value, "tkey", ""))
+        )
+
+
 @dataclass
 class Scan:
     origin: str
@@ -106,10 +141,18 @@ class Scan:
         name_privacy = _privacy_hits(name)
         safe_name = "[redacted path]" if name_privacy else name
         try:
-            is_pdf = name.lower().endswith(".pdf") and not is_symlink
-            text = _file_text(contents, is_pdf=is_pdf)
-        except (ValueError, PdfReadError, OSError):
-            print(f"{self.origin} {safe_name}: unsupported file content. Expected UTF-8 text or a readable PDF.")
+            if name == PORTFOLIO_COVER:
+                if is_symlink:
+                    raise ValueError("The portfolio cover must be an image file")
+                text = _cover_text(contents)
+            else:
+                is_pdf = name.lower().endswith(".pdf") and not is_symlink
+                text = _file_text(contents, is_pdf=is_pdf)
+        except (ValueError, PdfReadError, OSError, SyntaxError, Image.DecompressionBombError):
+            print(
+                f"{self.origin} {safe_name}: unsupported file content. Expected UTF-8 text, a readable PDF, "
+                "or the 1600 x 1200 portfolio cover PNG at its designated path."
+            )
             self.unreadable += 1
             text = ""
         cjk = len(CJK.findall(name)) + len(CJK.findall(text))

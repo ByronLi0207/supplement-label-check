@@ -3,6 +3,7 @@ import shutil
 import subprocess
 import sys
 
+from PIL import Image, PngImagePlugin
 import pytest
 
 
@@ -70,6 +71,59 @@ def test_scan_explains_unsupported_binary_content(tmp_path):
     assert run.returncode == 1
     assert "unhandled.bin" in run.stdout and "unsupported file content" in run.stdout.lower()
     assert "Traceback" not in run.stderr
+
+
+def portfolio_cover(repo):
+    path = repo / "docs" / "portfolio" / "cover.png"
+    path.parent.mkdir(parents=True)
+    return path
+
+
+def test_publication_scan_accepts_portfolio_png_in_the_tree_index_and_history(tmp_path):
+    git(tmp_path, "init", "-q")
+    Image.new("RGB", (1600, 1200)).save(portfolio_cover(tmp_path))
+    commit(tmp_path, "Add portfolio fixture")
+
+    run = run_scan(tmp_path)
+
+    assert run.returncode == 0, run.stdout + run.stderr
+
+
+def test_publication_scan_reads_compressed_portfolio_png_text(tmp_path):
+    git(tmp_path, "init", "-q")
+    token = "ghp_" + "A" * 36
+    metadata = PngImagePlugin.PngInfo()
+    metadata.add_itxt("Description", f"{chr(0x4E00)} {token}", zip=True)
+    Image.new("RGB", (1600, 1200)).save(portfolio_cover(tmp_path), pnginfo=metadata)
+
+    run = run_scan(tmp_path)
+
+    assert run.returncode == 1
+    assert "Working tree docs/portfolio/cover.png: 1 CJK characters, 1 privacy patterns" in run.stdout
+    assert token not in run.stdout
+
+
+def test_publication_scan_rejects_trailing_bytes_after_portfolio_png(tmp_path):
+    git(tmp_path, "init", "-q")
+    cover = portfolio_cover(tmp_path)
+    Image.new("RGB", (1600, 1200)).save(cover)
+    with cover.open("ab") as stream:
+        stream.write(b"trailing payload")
+
+    run = run_scan(tmp_path)
+
+    assert run.returncode == 1
+    assert "docs/portfolio/cover.png: unsupported file content" in run.stdout
+
+
+def test_publication_scan_rejects_png_outside_the_portfolio_cover_path(tmp_path):
+    git(tmp_path, "init", "-q")
+    Image.new("RGB", (1600, 1200)).save(tmp_path / "other.png")
+
+    run = run_scan(tmp_path)
+
+    assert run.returncode == 1
+    assert "other.png: unsupported file content" in run.stdout
 
 
 def test_scan_checks_index_blob_while_working_tree_is_clean(tmp_path):

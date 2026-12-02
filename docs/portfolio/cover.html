@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Supplement Label Check | Portfolio cover</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    width: 1600px;
+    height: 1200px;
+    font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
+    color: #102831;
+    background: #112b32;
+  }
+  main {
+    height: 100%;
+    padding: 75px 84px 45px;
+    background: radial-gradient(ellipse at 100% 0%, #1f4a48 0%, #102b32 52%, #10262e 100%);
+  }
+  .kicker {
+    display: flex;
+    align-items: center;
+    gap: 15px;
+    color: #b5e5cf;
+    font-size: 21px;
+    font-weight: 720;
+    letter-spacing: .14em;
+    text-transform: uppercase;
+  }
+  .kicker::before { content: ""; width: 26px; height: 4px; background: #b5e5cf; }
+  h1 { color: #fbfffb; margin: 22px 0 13px; font-size: 98px; font-weight: 760; letter-spacing: -.043em; line-height: 1; }
+  .intro { margin: 0; color: #c0d6d2; font-size: 31px; line-height: 1.4; }
+  .report {
+    margin-top: 51px;
+    padding: 44px 48px 51px;
+    border: 1px solid #c6d1ca;
+    border-radius: 25px;
+    background: #fbfcf8;
+    box-shadow: 0 20px 70px #07171e70;
+  }
+  .report-head { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
+  h2 { margin: 0; font-size: 44px; font-weight: 735; letter-spacing: -.037em; }
+  .sample {
+    padding: 10px 17px;
+    border: 1px solid #cad8d1;
+    border-radius: 8px;
+    color: #375953;
+    font-size: 20px;
+    font-weight: 680;
+    white-space: nowrap;
+  }
+  .market { margin: 6px 0 32px; color: #45615d; font-size: 23px; }
+  .metrics { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-bottom: 35px; }
+  .metric { padding: 20px 22px 22px; border-radius: 12px; }
+  .metric strong { display: block; font-size: 63px; line-height: 1; letter-spacing: -.055em; font-variant-numeric: tabular-nums; }
+  .metric span { display: block; margin-top: 6px; font-size: 23px; font-weight: 680; }
+  .metric.found { color: #174b38; background: #dcefe3; }
+  .metric.missing { color: #6b391f; background: #f8e8d8; }
+  .metric.manual { color: #274c5b; background: #e0eced; }
+  .findings { border-top: 1px solid #d6e1da; }
+  .finding { display: grid; grid-template-columns: 1fr auto; column-gap: 38px; padding: 23px 0 25px; align-items: start; }
+  .finding + .finding { border-top: 1px solid #d6e1da; padding-bottom: 0; }
+  h3 { margin: 0 0 5px; font-size: 30px; font-weight: 730; letter-spacing: -.025em; }
+  .detail { margin: 0; max-width: 920px; color: #3a5357; font-size: 23px; line-height: 1.36; }
+  .source { margin: 5px 0 0; color: #355b52; font-size: 21px; font-weight: 620; }
+  .status { margin-top: 2px; padding: 7px 12px; border-radius: 6px; font-size: 20px; font-weight: 700; white-space: nowrap; }
+  .status.missing { color: #713b21; background: #f8e8d8; }
+  .status.found { color: #174b38; background: #dcefe3; }
+  footer { display: flex; justify-content: space-between; gap: 32px; margin-top: 31px; color: #bbd1ce; font-size: 20px; }
+  footer span:last-child { text-align: right; }
+</style>
+</head>
+<body>
+<main>
+  <div class="kicker">Offline label screening</div>
+  <h1>Supplement Label Check</h1>
+  <p class="intro">Source-linked Markdown and PDF reports for human review</p>
+  <article class="report" aria-label="Excerpt from the US gaps example report">
+    <div class="report-head">
+      <h2>Supplement label gap report</h2>
+      <div class="sample">Fictional example</div>
+    </div>
+    <p class="market">United States | Dietary supplements</p>
+    <div class="metrics">
+      <div class="metric found"><strong>2</strong><span>Cue found</span></div>
+      <div class="metric missing"><strong>4</strong><span>Cue not found</span></div>
+      <div class="metric manual"><strong>11</strong><span>Manual review</span></div>
+    </div>
+    <div class="findings">
+      <section class="finding">
+        <div>
+          <h3>Serving size</h3>
+          <p class="detail">Look for a Serving Size declaration that gives a quantity and a unit suited to the dosage form.</p>
+          <p class="source">21 CFR 101.36(b)(1)(i), (i)(2)</p>
+        </div>
+        <div class="status missing">Cue not found</div>
+      </section>
+      <section class="finding">
+        <div>
+          <h3>Per-serving amount heading</h3>
+          <p class="detail">First cue match at line 4</p>
+          <p class="source">21 CFR 101.36(b)(2)(i)(A), (b)(2)(iii)(A), (b)(3)(i), and (e)(7)</p>
+        </div>
+        <div class="status found">Cue found</div>
+      </section>
+    </div>
+  </article>
+  <footer><span>ByronLi0207 / supplement-label-check</span><span>Report excerpt from examples/reports/us-gaps.md</span></footer>
+</main>
+</body>
+</html>
