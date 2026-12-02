@@ -1,14 +1,14 @@
-# Supplement Label Check
+# Supplement Label Check: Offline screening of draft supplement labels
 
-Supplement Label Check helps supplement teams screen draft Canadian natural health product and US dietary supplement label transcripts offline and prepare source-linked findings for a human reviewer.
+<img src="docs/portfolio/cover.png" width="540" alt="Fictional US supplement label: 2 cues found, 4 cues not found, and 11 manual-review items">
 
-<img src="docs/portfolio/cover.png" width="440" alt="Fictional US gap report with 2 cues found, 4 cues not found, and 11 manual review items">
+<sub>Checklist results from the fictional US dietary supplement transcript.</sub>
 
-The fictional US demo flagged **4 missing text cues**, found **2 cues**, and listed **11 manual-review items**. See the [committed demo output](examples/reports/us-gaps.md) and [PDF](examples/reports/us-gaps.pdf).
+Supplement Label Check screens draft Canadian natural health product and US dietary supplement label transcripts offline. It writes Markdown and PDF reports with source links and line references when a cue is found. The fictional US demo found **2 of 6 text cues**, flagged **4 as missing**, and listed **11 items for manual review**. [Markdown report](examples/reports/us-gaps.md) · [PDF report](examples/reports/us-gaps.pdf)
 
-## Try the fictional US demo
+## Install and run the fictional US demo
 
-Run from a checkout of this repository on macOS or Linux with Python 3.9 or later and [uv](https://docs.astral.sh/uv/getting-started/installation/). See [Installation](#installation) for Windows setup.
+Run these commands from the checkout on macOS or Linux with Python 3.9 or later and [uv](https://docs.astral.sh/uv/getting-started/installation/). See [Installation](#installation) for Windows setup.
 
 ```sh
 uv venv
@@ -16,7 +16,20 @@ uv pip install --python .venv/bin/python .
 .venv/bin/supplement-label-check us examples/inputs/us-gaps.txt --output-dir demo/portfolio-us
 ```
 
-Open `demo/portfolio-us/report.md` or `demo/portfolio-us/report.pdf` to see the findings and source links. Use a fresh `--output-dir` on subsequent runs.
+Open `demo/portfolio-us/report.md` or `demo/portfolio-us/report.pdf` to review the findings and sources. Use a fresh `--output-dir` for each run.
+
+[Reading a report](#reading-a-report) · [Validation](#test-and-verify) · [Scope and limits](#scope-and-limits) · [Citation and license](#citation-and-license)
+
+<details>
+<summary>Reproduce the cover</summary>
+
+Run from the repository root. The script reads the counts from the committed Markdown report.
+
+```sh
+uv run --no-project --python 3.9 --with 'matplotlib==3.9.4' --with 'Pillow==11.3.0' python docs/portfolio/make_cover.py
+```
+
+</details>
 
 ## Overview
 
