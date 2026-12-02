@@ -4,7 +4,6 @@ from io import BytesIO
 from pathlib import Path
 import re
 
-import figure_style
 from figure_style import COLORS, finish, label_bars, new_figure, style_axes
 from PIL import Image
 
@@ -21,9 +20,6 @@ def main():
         raise ValueError(f"Report counts missing in {REPORT}")
     found, missing, manual = map(int, counts.groups())
 
-    # Use Matplotlib’s bundled fonts for consistent weights across platforms.
-    figure_style.SANS = "DejaVu Sans"
-    figure_style.SERIF = "DejaVu Serif"
     fig, ax = new_figure(
         title=f"The US label demo flagged {missing} of {found + missing} text cues as missing.",
         subtitle="Checklist entries for one fictional US dietary supplement label transcript",
