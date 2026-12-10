@@ -1,7 +1,8 @@
-"""Read batch manifests and render their label summaries."""
+"""Read CSV label lists and render their summaries."""
 
 from collections import Counter
 import csv
+from dataclasses import dataclass
 from io import StringIO
 import json
 from pathlib import Path
@@ -12,6 +13,17 @@ from .rules import Finding, RULESET_REVISION
 
 
 _INVALID_MANIFEST_CHARACTER = re.compile(r"[\x00\udc80-\udcff]")
+_FORMULA_PREFIXES = ("=", "+", "-", "@", "＝", "＋", "－", "＠")
+
+
+@dataclass(frozen=True)
+class LabelRow:
+    line: int
+    market: str
+    label: str
+    sku: str
+    revision: str
+    error: str
 
 
 def _manifest_lines(file: TextIO, manifest: Path) -> Iterator[str]:
@@ -48,7 +60,21 @@ def _records(file: TextIO, manifest: Path) -> Iterator[tuple[int, list[str]]]:
             yield line, row
 
 
-def read_manifest(manifest: Path, markets: Collection[str]) -> Iterator[tuple[int, str, str]]:
+def _row_error(columns: list[str], row: list[str], market: str, label: str, markets: Collection[str]) -> str:
+    if len(row) < len(columns):
+        name = columns[len(row)]
+        hint = "Fill in this required field." if name in ("market", "label") else "Add an empty field if unused."
+        return f"column {name!r}: missing field. {hint}"
+    if len(row) > len(columns):
+        return f"column {len(columns) + 1}: unexpected field. Quote values containing commas."
+    if market not in markets:
+        return f"column 'market': expected one of {', '.join(markets)}"
+    if not label or any(ord(character) < 32 for character in label):
+        return "column 'label': expected a nonempty file path on one line"
+    return ""
+
+
+def read_manifest(manifest: Path, markets: Collection[str]) -> Iterator[LabelRow]:
     # Locate invalid bytes on physical lines, including inside a quoted multiline field.
     with manifest.open(encoding="utf-8-sig", errors="surrogateescape", newline="") as file:
         records = _records(file, manifest)
@@ -65,56 +91,66 @@ def read_manifest(manifest: Path, markets: Collection[str]) -> Iterator[tuple[in
                     f"{manifest}, line {header_line}, column {name!r}: missing required header. "
                     "Use a comma-separated CSV with market and label headers."
                 )
-        market_column, label_column = columns.index("market"), columns.index("label")
         for line, row in records:
-            location = f"{manifest}, line {line}"
-            if len(row) < len(columns):
-                name = columns[len(row)]
-                hint = "Fill in this required field." if name in ("market", "label") else "Add an empty field if unused."
-                raise ValueError(f"{location}, column {name!r}: missing field. {hint}")
-            if len(row) > len(columns):
-                raise ValueError(f"{location}, column {len(columns) + 1}: unexpected field. Quote values containing commas.")
-            market, label = row[market_column].strip().casefold(), row[label_column].strip()
-            if market not in markets:
-                raise ValueError(f"{location}, column 'market': expected one of {', '.join(markets)}")
-            if not label or any(ord(character) < 32 for character in label):
-                raise ValueError(f"{location}, column 'label': expected a nonempty file path on one line")
-            yield line, market, label
+            values = dict(zip(columns, row))
+            market = values.get("market", "").strip().casefold()
+            label = values.get("label", "").strip()
+            yield LabelRow(
+                line, market, label, values.get("sku", ""), values.get("revision") or values.get("version", ""),
+                _row_error(columns, row, market, label, markets),
+            )
 
 
-def summary_row(line: int, market: str, label: str, findings: tuple[Finding, ...]) -> dict:
+def summary_row(row: LabelRow, findings: tuple[Finding, ...] = (), *, error: str = "") -> dict:
+    error = error or row.error
     counts = Counter(finding.status for finding in findings)
     missing = [finding.rule.id for finding in findings if finding.status == "missing"]
     ambiguous = [
         finding.rule.id for finding in findings if finding.status == "review" and finding.line_ranges
     ]
     return {
-        "manifest_line": line,
-        "market": market,
-        "label": label,
-        "present": counts["present"],
-        "missing": counts["missing"],
-        "review": counts["review"],
-        "ambiguous": len(ambiguous),
+        "manifest_line": row.line,
+        "market": row.market,
+        "label": row.label,
+        "sku": row.sku,
+        "revision": row.revision,
+        "present": None if error else counts["present"],
+        "missing": None if error else counts["missing"],
+        "review": None if error else counts["review"],
+        "ambiguous": None if error else len(ambiguous),
         "missing_rule_ids": missing,
         "ambiguous_rule_ids": ambiguous,
+        "issue_lines": {
+            finding.rule.id: finding.line_ranges for finding in findings
+            if finding.status in ("missing", "review") and finding.line_ranges
+        },
+        "error": error,
     }
 
 
 def summary_files(rows: list[dict]) -> tuple[tuple[str, bytes], ...]:
     csv_file = StringIO(newline="")
     writer = csv.DictWriter(csv_file, fieldnames=(
-        "ruleset_revision", "manifest_line", "market", "label", "present", "missing",
-        "review", "ambiguous", "missing_rule_ids", "ambiguous_rule_ids",
+        "ruleset_revision", "manifest_line", "market", "label", "sku", "revision", "present", "missing",
+        "review", "ambiguous", "missing_rule_ids", "ambiguous_rule_ids", "issue_lines", "error",
     ))
     writer.writeheader()
     for row in rows:
         csv_row = {"ruleset_revision": RULESET_REVISION, **row}
         # An explicit relative path prevents spreadsheet programs reading a filename as a formula.
-        if row["label"].startswith(("=", "+", "-", "@", "＝", "＋", "－", "＠")):
+        if row["label"].startswith(_FORMULA_PREFIXES):
             csv_row["label"] = "./" + row["label"]
+        # Keep text that looks like a formula literal when a spreadsheet opens the CSV.
+        for key in ("market", "sku", "revision"):
+            if row[key].lstrip().startswith(_FORMULA_PREFIXES):
+                csv_row[key] = "'" + row[key]
         for key in ("missing_rule_ids", "ambiguous_rule_ids"):
             csv_row[key] = ";".join(row[key])
+        csv_issues = []
+        for rule_id, ranges in row["issue_lines"].items():
+            lines = ", ".join(str(first) if first == last else f"{first}-{last}" for first, last in ranges)
+            csv_issues.append(f"{rule_id}: {lines}")
+        csv_row["issue_lines"] = ";".join(csv_issues)
         writer.writerow(csv_row)
     payload = {"ruleset_revision": RULESET_REVISION, "labels": rows}
     return (

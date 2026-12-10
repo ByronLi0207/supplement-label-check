@@ -57,13 +57,13 @@ def test_example_batch_matches_independent_single_label_reports(tmp_path):
         revision, counts = snapshot_counts(name)
         expected = {"manifest_line": line, "market": name[:2], "label": f"inputs/{name}.txt", **counts}
         assert summary["ruleset_revision"] == revision
-        assert json_row == expected
+        assert {key: json_row[key] for key in expected} == expected
         assert csv_row.pop("ruleset_revision") == revision
         for key in ("manifest_line", *COUNTS):
             csv_row[key] = int(csv_row[key])
         for key in RULE_LISTS:
             csv_row[key] = csv_row[key].split(";") if csv_row[key] else []
-        assert csv_row == expected
+        assert {key: csv_row[key] for key in expected} == expected
 
 
 def test_spreadsheet_manifest_and_grouped_quantity(tmp_path):
@@ -75,7 +75,8 @@ def test_spreadsheet_manifest_and_grouped_quantity(tmp_path):
     (folder / name).write_bytes(text.encode("utf-8-sig"))
     manifest = folder / "labels.csv"
     manifest.write_bytes(
-        f'\r\n LaBeL , MArKeT ,Quantity\r\n \t\r\n"{name}", US ,"1,200"\r\n'.encode("utf-8-sig")
+        (f'\r\n LaBeL , MArKeT ,Quantity, SKU ,Version\r\n \t\r\n'
+         f'"{name}", US ,"1,200",0012,=draft\r\n').encode("utf-8-sig")
     )
 
     run = run_batch(tmp_path, manifest)
@@ -83,9 +84,15 @@ def test_spreadsheet_manifest_and_grouped_quantity(tmp_path):
     assert run.returncode == 0, run.stderr
     summary = json.loads((tmp_path / "audit" / "summary.json").read_text(encoding="utf-8"))
     _, counts = snapshot_counts("us-complete")
-    assert summary["labels"] == [{"manifest_line": 4, "market": "us", "label": name, **counts}]
+    assert summary["labels"] == [{
+        "manifest_line": 4, "market": "us", "label": name, "sku": "0012", "revision": "=draft",
+        **counts, "issue_lines": {}, "error": "",
+    }]
     with (tmp_path / "audit" / "summary.csv").open(encoding="utf-8-sig", newline="") as stream:
-        assert next(csv.DictReader(stream))["label"] == f"./{name}"
+        row = next(csv.DictReader(stream))
+    assert row["label"] == f"./{name}"
+    assert row["sku"] == "0012"
+    assert row["revision"] == "'=draft"
 
 
 @pytest.mark.parametrize(
@@ -108,41 +115,83 @@ def test_batch_accepts_spreadsheet_spaces_and_empty_rows(tmp_path, csv_data, lin
     assert [(row["manifest_line"], row["label"]) for row in rows] == [(line, label.name)]
 
 
-def test_ambiguous_cue_alone_keeps_success_status(tmp_path):
+def test_ambiguous_cue_alone_returns_follow_up_status(tmp_path):
     manifest = tmp_path / "labels.csv"
     manifest.write_text(f'market,label\nus,"{EXAMPLES / "inputs" / "us-ambiguous.txt"}"\n', encoding="utf-8")
 
     run = run_batch(tmp_path, manifest)
 
-    assert run.returncode == 0, run.stderr
+    assert run.returncode == 1, run.stderr
+    assert "Labels with missing text cues: 0. Labels with ambiguous matches: 1." in run.stdout
     row = json.loads((tmp_path / "audit" / "summary.json").read_text(encoding="utf-8"))["labels"][0]
     assert row["missing"] == 0
     assert row["ambiguous_rule_ids"] == ["US-SERVING-SIZE"]
+    assert row["issue_lines"] == {"US-SERVING-SIZE": [[6, 6]]}
+    with (tmp_path / "audit" / "summary.csv").open(encoding="utf-8-sig", newline="") as stream:
+        assert next(csv.DictReader(stream))["issue_lines"] == "US-SERVING-SIZE: 6"
+
+
+def test_transcript_read_failures_keep_results_before_and_after_failed_rows(tmp_path):
+    complete = (EXAMPLES / "inputs" / "us-complete.txt").read_bytes()
+    (tmp_path / "complete.txt").write_bytes(complete)
+    (tmp_path / "invalid.txt").write_bytes(b"Supplement Facts\n\xff")
+    manifest = tmp_path / "labels.csv"
+    manifest.write_text(
+        "market,label,sku,revision\n"
+        "us,complete.txt,001,first\n"
+        "us,missing.txt,002,second\n"
+        "us,invalid.txt,003,third\n"
+        "us,complete.txt,004,fourth\n",
+        encoding="utf-8",
+    )
+
+    run = run_batch(tmp_path, manifest)
+
+    assert run.returncode == 2, run.stderr
+    assert "Labels checked: 2." in run.stdout
+    assert "Rows with errors: 2." in run.stdout
+    output = tmp_path / "audit"
+    rows = json.loads((output / "summary.json").read_text(encoding="utf-8"))["labels"]
+    with (output / "summary.csv").open(encoding="utf-8-sig", newline="") as stream:
+        csv_rows = list(csv.DictReader(stream))
+
+    assert [(row["manifest_line"], row["sku"], row["revision"]) for row in rows] == [
+        (2, "001", "first"), (3, "002", "second"), (4, "003", "third"), (5, "004", "fourth"),
+    ]
+    assert [(row["sku"], row["revision"]) for row in csv_rows] == [
+        (row["sku"], row["revision"]) for row in rows
+    ]
+    assert [row["present"] for row in rows] == [6, None, None, 6]
+    assert [row["present"] for row in csv_rows] == ["6", "", "", "6"]
+    assert "column 'label': 'missing.txt'" in rows[1]["error"]
+    assert "line 2, column 1: invalid UTF-8" in rows[2]["error"]
+    assert [row["error"] for row in csv_rows] == [row["error"] for row in rows]
 
 
 @pytest.mark.parametrize(
     "content,line,column",
     [
-        ("\nmarket\nus\n", 2, "column 'label'"),
         ("market,label\n\nus\n", 3, "column 'label'"),
         ("market,label\n\nus,\n", 3, "column 'label'"),
         ("market,label,notes\n\n,,waiting for a transcript\n", 3, "column 'market'"),
         ("market,label\n\nuk,draft.txt\n", 3, "column 'market'"),
         ("market,label\n\nus,draft, 1,200.txt\n", 3, "column 3"),
-        ("market,label\nus,draft.txt\nus,absent.txt\n", 3, "column 'label'"),
+        ("market,label,notes\n\nus,draft.txt\n", 3, "Add an empty field if unused"),
     ],
 )
-def test_manifest_error_names_physical_line_and_column(tmp_path, content, line, column):
+def test_invalid_rows_name_physical_line_and_column_without_stopping_batch(tmp_path, content, line, column):
     (tmp_path / "draft.txt").write_text("Supplement Facts\n", encoding="utf-8")
     manifest = tmp_path / "labels.csv"
-    manifest.write_text(content, encoding="utf-8")
+    valid = "us,draft.txt,ready\n" if "label,notes" in content else "us,draft.txt\n"
+    manifest.write_text(content + valid, encoding="utf-8")
 
     run = run_batch(tmp_path, manifest)
 
     assert run.returncode == 2
-    assert run.stderr.startswith("Error:")
-    assert manifest.name in run.stderr and f"line {line}" in run.stderr and column in run.stderr
-    assert not (tmp_path / "audit").exists()
+    rows = json.loads((tmp_path / "audit" / "summary.json").read_text(encoding="utf-8"))["labels"]
+    assert len(rows) == 2
+    assert rows[0]["manifest_line"] == line and column in rows[0]["error"]
+    assert rows[1]["manifest_line"] == line + 1 and rows[1]["error"] == ""
 
 
 @pytest.mark.parametrize("invalid", [b"\x00", b"\xe9"])
@@ -163,7 +212,7 @@ def test_invalid_manifest_character_names_position(tmp_path, invalid):
     [
         ('market,label\n\nus,"draft.txt\n', "line 3", "Check for matching double quotes"),
         ("market;label\nus;draft.txt\n", "line 1, column 'market'", "comma-separated CSV"),
-        ("market,label,notes\nus,draft.txt\n", "line 2, column 'notes'", "Add an empty field if unused"),
+        ("\nmarket\nus\n", "line 2, column 'label'", "missing required header"),
     ],
 )
 def test_malformed_manifest_error_explains_how_to_fix_it(tmp_path, content, location, hint):

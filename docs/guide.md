@@ -10,8 +10,6 @@ Use it to organize a draft label review before handing the label and product rec
 
 The fictional US report finds the Amount Per Serving heading at line 4. It flags the Serving Size cue as missing so a reviewer can compare the directions with the original label. [Markdown report](../examples/reports/us-gaps.md) · [Full PDF](../examples/reports/us-gaps.pdf)
 
-![Fictional US report excerpt with the missing serving size, matched amount heading at line 4, and its official sources](../examples/reports/us-gaps-preview.svg)
-
 ## Installation
 
 Requires Python 3.9 or later. From a checkout of this repository, install into an activated virtual environment:
@@ -60,14 +58,6 @@ supplement-label-check us examples/inputs/us-gaps.txt --output-dir demo/us-gaps
 Each command writes `report.md` and `report.pdf` to its output directory. Use a separate output directory for each label. The CLI preserves any existing report files. A successful exit means that both reports were generated. Findings are in the reports.
 
 Both formats show the installed tool version and the ruleset revision. To pair them with a transcript revision, add `--review-id draft-04` with a non-sensitive identifier. Use 1 to 32 ASCII letters, digits, hyphens or underscores, starting with a letter or digit.
-
-Run the four base examples with one command from the repository root:
-
-```sh
-python examples/run_demo.py
-```
-
-To add the two walkthroughs below, use `python examples/run_demo.py --include-bilingual --include-ambiguous --output-dir demo/all-cases`. To rerun a demonstration, choose a fresh directory with `--output-dir` or pass `--overwrite` to replace the previous demo reports.
 
 ### Bilingual Canadian walkthrough
 
@@ -133,14 +123,5 @@ With the virtual environment active, upgrade pip before installing the developme
 ```sh
 python -m pip install --upgrade pip
 python -m pip install -e '.[dev]'
-sh scripts/check.sh
-```
-
-The check script uses a POSIX shell. In PowerShell, run its Python commands in order.
-
-```powershell
 python -m pytest -q
-python examples/run_demo.py --check
 ```
-
-The demo check verifies the four base examples and both walkthroughs, including their Markdown, PDF text and PDF links. Run `python -m pytest -q tests/test_cli.py -k bilingual` to check heading whitespace variants.

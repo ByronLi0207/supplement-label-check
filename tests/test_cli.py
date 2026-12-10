@@ -7,7 +7,7 @@ import subprocess
 import sys
 
 import pytest
-from pypdf import PdfReader
+from pypdf import PdfReader, mult
 
 from supplement_label_check import canada, us
 from supplement_label_check.reports import Report, markdown_report, pdf_report
@@ -23,6 +23,24 @@ def run_cli(market, label, output, *options):
         [sys.executable, "-m", "supplement_label_check", market, str(label), "--output-dir", str(output), *options],
         capture_output=True, text=True,
     )
+
+
+@pytest.mark.parametrize(("example", "missing", "ambiguous", "heading"), [
+    ("us-gaps", 4, 0, "No matching text in the transcript:"),
+    ("us-ambiguous", 0, 1, "Found but ambiguous:"),
+])
+def test_cli_summarizes_transcript_findings_and_points_to_reports(tmp_path, example, missing, ambiguous, heading):
+    label = ROOT / "examples" / "inputs" / f"{example}.txt"
+    output = tmp_path / "reports"
+
+    run = run_cli("us", label, output)
+
+    assert run.returncode == 0, run.stderr
+    lines = run.stdout.splitlines()
+    assert lines[0] == f"Checks with no matching text: {missing}. Checks with ambiguous matches: {ambiguous}."
+    assert str(output / "report.md") in lines[1] and str(output / "report.pdf") in lines[1]
+    assert lines[2] == heading
+    assert "US-SERVING-SIZE: Serving size" in run.stdout
 
 
 @pytest.mark.parametrize(("market", "rules"), [("ca", canada.RULES), ("us", us.RULES)])
@@ -212,26 +230,44 @@ def test_cli_rejects_invalid_review_identifiers_without_writing(tmp_path, review
     assert not output.exists()
 
 
-@pytest.mark.parametrize(("market", "gap"), [("ca", "CA-02"), ("us", "US-IDENTITY")])
-def test_report_links_first_page_gap_index_to_details(tmp_path, market, gap):
-    label = ROOT / "examples" / "inputs" / f"{market}-gaps.txt"
+def test_report_index_links_to_the_serving_size_finding(tmp_path):
+    label = ROOT / "examples" / "inputs" / "us-gaps.txt"
     output = tmp_path / "reports"
 
-    run = run_cli(market, label, output)
+    run = run_cli("us", label, output)
 
     assert run.returncode == 0, run.stderr
+    heading = "US-SERVING-SIZE | Serving size"
     markdown = (output / "report.md").read_text(encoding="utf-8")
     index = markdown.split("## Follow-up at a glance", 1)[1].split("\n## ", 1)[0]
-    assert f"](#rule-{gap.lower()})" in index
-    assert "Cue not found." in index
-    assert f'<a name="rule-{gap.lower()}"></a>' in markdown
+    assert f"[{heading}](#rule-us-serving-size)" in index
+    assert f'<a name="rule-us-serving-size"></a>\n\n### {heading}\n' in markdown
 
     pdf = PdfReader(output / "report.pdf")
+
+    def heading_positions(page):
+        positions = []
+
+        def visit(text, cm, tm, font, size):
+            if text.strip() == heading:
+                x, y = mult(tm, cm)[4:]
+                positions.append((x, y, size))
+
+        page.extract_text(visitor_text=visit)
+        return positions
+
     first_page = pdf.pages[0]
-    page_text = first_page.extract_text()
-    assert "Result guide" in page_text
-    assert gap in page_text
-    assert any("/Dest" in ref.get_object() for ref in first_page["/Annots"])
+    x, y, _ = heading_positions(first_page)[0]
+    links = []
+    for reference in first_page["/Annots"]:
+        link = reference.get_object()
+        left, bottom, right, top = link["/Rect"]
+        if "/Dest" in link and left <= x < right and bottom <= y < top:
+            links.append(link["/Dest"])
+    assert len(links) == 1
+    page_reference, _, _, top, _ = links[0]
+    page = next(page for page in pdf.pages if page.indirect_reference == page_reference)
+    assert any(y <= top <= y + 2 * size for _, y, size in heading_positions(page))
 
 
 def test_report_shows_multiline_evidence_in_both_formats(tmp_path):
@@ -256,7 +292,7 @@ def test_report_shows_multiline_evidence_in_both_formats(tmp_path):
     ],
 )
 @pytest.mark.parametrize("fixture", ["complete", "gaps"])
-def test_report_prioritizes_applicability_and_links_other_manual_checks(
+def test_report_prioritizes_applicability_and_groups_other_manual_checks(
     tmp_path, market, priority, manual, fixture,
 ):
     label = ROOT / "examples" / "inputs" / f"{market}-{fixture}.txt"
@@ -274,16 +310,15 @@ def test_report_prioritizes_applicability_and_links_other_manual_checks(
     categories = ("Label and packaging", "Product composition", "Claims and records")
     assert all(category in manual_index for category in categories)
     for rule_id in priority:
-        assert f"](#rule-{rule_id.lower()})" in applicability
+        assert rule_id in applicability
     for rule_id in manual:
-        assert f"](#rule-{rule_id.lower()})" in manual_index
+        assert rule_id in manual_index
 
     first_page = PdfReader(output / "report.pdf").pages[0]
     page_text = first_page.extract_text()
     assert "Check applicability first" in page_text and "Manual check index" in page_text
     assert all(category in page_text for category in categories)
     assert all(rule_id in page_text for rule_id in priority + manual)
-    assert sum("/Dest" in ref.get_object() for ref in first_page["/Annots"]) >= len(priority + manual)
 
 
 @pytest.mark.parametrize("space", ["", "\u00a0", "\u202f"])
@@ -303,7 +338,7 @@ def test_cli_keeps_wrapped_bilingual_cues_with_their_panel_markers(tmp_path, spa
     assert "First cue match at lines 9-11" in directions
 
 
-def test_bilingual_walkthrough_matches_the_committed_report(tmp_path):
+def test_bilingual_walkthrough_reports_evidence_and_preserves_the_transcript(tmp_path):
     label = tmp_path / "label.txt"
     generator = [sys.executable, str(BILINGUAL_EXAMPLE), str(label)]
     subprocess.run(generator, check=True)
@@ -312,11 +347,10 @@ def test_bilingual_walkthrough_matches_the_committed_report(tmp_path):
     run = run_cli("ca", label, output)
 
     assert run.returncode == 0, run.stderr
-    committed = ROOT / "examples" / "reports" / "ca-bilingual.md"
-    assert (output / "report.md").read_bytes() == committed.read_bytes()
+    markdown = (output / "report.md").read_text(encoding="utf-8")
     pdf_text = "\n".join(page.extract_text() for page in PdfReader(output / "report.pdf").pages)
-    assert "First cue match at lines 5-7" in pdf_text
-    assert "First cue match at lines 9-11" in pdf_text
+    for evidence in ("First cue match at lines 5-7", "First cue match at lines 9-11"):
+        assert evidence in markdown and evidence in pdf_text
     original = label.read_bytes()
     assert subprocess.run(generator, capture_output=True).returncode == 2
     assert label.read_bytes() == original

@@ -93,23 +93,28 @@ def _write_outputs(output_dir: Path, outputs: tuple[tuple[str, bytes], ...]) -> 
 def _batch_main(argv) -> int:
     parser = argparse.ArgumentParser(
         prog=f"{Path(sys.argv[0]).name} batch",
-        description="Check label transcripts listed in a CSV manifest.",
+        description="Check transcripts from a label list CSV.",
     )
-    parser.add_argument("manifest", type=Path, help="UTF-8 CSV with market and label columns")
+    parser.add_argument("label_list", metavar="label-list.csv", type=Path,
+                        help="UTF-8 CSV with market and label columns and optional sku and revision columns")
     parser.add_argument("--output-dir", required=True, type=Path, help="directory for both new summaries")
     args = parser.parse_args(argv)
 
     rows = []
     try:
-        for line, market, label in batch.read_manifest(args.manifest, MARKETS):
+        for row in batch.read_manifest(args.label_list, MARKETS):
+            if row.error:
+                rows.append(batch.summary_row(row))
+                continue
             try:
-                report = check_label(market, args.manifest.parent / label)
-            except (OSError, ValueError) as error:
+                report = check_label(row.market, args.label_list.parent / row.label)
+            except (OSError, TranscriptError) as error:
                 detail = error.strerror if isinstance(error, OSError) else str(error)
-                raise ValueError(f"{args.manifest}, line {line}, column 'label': {label!r}: {detail}") from error
-            rows.append(batch.summary_row(line, market, label, report.findings))
+                rows.append(batch.summary_row(row, error=f"column 'label': {row.label!r}: {detail}"))
+            else:
+                rows.append(batch.summary_row(row, report.findings))
         if not rows:
-            raise ValueError(f"{args.manifest}: manifest contains no labels")
+            raise ValueError(f"{args.label_list}: label list contains no labels")
         _write_outputs(args.output_dir, batch.summary_files(rows))
     except FileExistsError as error:
         print(f"Error: output already exists at {error.filename}. Choose a different output directory.",
@@ -119,10 +124,14 @@ def _batch_main(argv) -> int:
         print(f"Error: {error}", file=sys.stderr)
         return 2
 
-    with_missing = sum(row["missing"] > 0 for row in rows)
-    print(f"Labels checked: {len(rows)}. Labels with missing cues: {with_missing}.")
-    print(f"Wrote summary.csv and summary.json to {args.output_dir}")
-    return int(with_missing > 0)
+    checked = [row for row in rows if not row["error"]]
+    row_errors = len(rows) - len(checked)
+    with_missing = sum(row["missing"] > 0 for row in checked)
+    with_ambiguity = sum(row["ambiguous"] > 0 for row in checked)
+    print(f"Labels checked: {len(checked)}. Labels with missing text cues: {with_missing}. "
+          f"Labels with ambiguous matches: {with_ambiguity}. Rows with errors: {row_errors}.")
+    print(f"See {args.output_dir / 'summary.csv'} or {args.output_dir / 'summary.json'}.")
+    return 2 if row_errors else int(with_missing > 0 or with_ambiguity > 0)
 
 
 def main(argv=None) -> int:
@@ -131,7 +140,7 @@ def main(argv=None) -> int:
         return _batch_main(argv[1:])
     parser = argparse.ArgumentParser(
         description="Check a UTF-8 supplement label transcript against selected official rules.",
-        epilog="Run %(prog)s batch --help to check multiple labels from a CSV manifest.",
+        epilog="Run %(prog)s batch --help to check multiple labels from a label list CSV.",
     )
     parser.add_argument("market", choices=MARKETS, help="ca for Canada or us for the United States")
     parser.add_argument("label", type=Path, help="UTF-8 plain text file (up to 1 MiB)")
@@ -152,14 +161,16 @@ def main(argv=None) -> int:
     except (OSError, ValueError) as error:
         print(f"Error: {error}", file=sys.stderr)
         return 2
-    print(" | ".join(report.summary()))
+    missing = [finding for finding in report.findings if finding.status == "missing"]
+    ambiguous = [finding for finding in report.findings if finding.status == "review" and finding.line_ranges]
+    print(f"Checks with no matching text: {len(missing)}. Checks with ambiguous matches: {len(ambiguous)}.")
+    print(f"See {args.output_dir / 'report.md'} or {args.output_dir / 'report.pdf'} for findings and manual checks.")
     for title, findings in (
-        ("Not found on the label:", [f for f in report.findings if f.status == "missing"]),
-        ("Found but ambiguous:", [f for f in report.findings if f.status == "review" and f.line_ranges]),
+        ("No matching text in the transcript:", missing),
+        ("Found but ambiguous:", ambiguous),
     ):
         if findings:
             print(title)
             for finding in findings:
                 print(f"  {finding.rule.id}: {finding.rule.title}")
-    print(f"Wrote report.md and report.pdf to {args.output_dir}")
     return 0

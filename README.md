@@ -1,6 +1,6 @@
 # supplement-label-check
 
-Checks the text of a draft supplement label against a list of required label elements, for US dietary supplements or Canadian natural health products. For each element it reports whether matching text was found and on which lines, links the regulation or guidance it comes from, and lists what still has to be checked by eye. It runs offline.
+This tool is for people who review US dietary supplement or Canadian natural health product labels. It checks for required elements in a draft transcript and shows what still needs review. It runs offline and points to the matching lines and official sources.
 
 This is a self-checking aid. It gives no legal or regulatory advice and cannot show that a label complies.
 
@@ -33,48 +33,48 @@ supplement-label-check us label.txt --output-dir report
 ```
 
 ```text
-Cue found: 2 | Cue not found: 4 | Manual review: 11
-Not found on the label:
+Checks with no matching text: 4. Checks with ambiguous matches: 0.
+See report/report.md or report/report.pdf for findings and manual checks.
+No matching text in the transcript:
   US-IDENTITY: Statement of identity
   US-NET-QUANTITY: Net quantity of contents
   US-SERVING-SIZE: Serving size
   US-ADVERSE-EVENT-CONTACT: Domestic serious adverse event contact
-Wrote report.md and report.pdf to report
 ```
 
 Use `ca` instead of `us` for a Canadian label. English and French text can appear on the same label. Choose a fresh output directory for each run. The command exits with status `0` when both reports are written, even if there are missing cues.
 
-The two report files have the same content. For every rule they give the status, the matching lines, what to look for, and the source. The first page of the report for the label above:
-
-![First page of the PDF report: the four elements not found, each with a one-line description, followed by the index of manual checks.](examples/reports/us-gaps-preview.svg)
+The two reports give the status of each check, the matching lines, and the source. See the [Markdown report](examples/reports/us-gaps.md) or [PDF report](examples/reports/us-gaps.pdf) for this label.
 
 More sample labels and their reports are in [examples/](examples/).
 
 ## Batch checks
 
-List label transcripts in a UTF-8 CSV with `market` (`us` or `ca`) and `label` columns. Relative label paths start from the CSV's directory.
+List label transcripts in a UTF-8 CSV with `market` (`us` or `ca`) and `label` columns. Relative label paths start from the CSV's directory. Use optional `sku` and `revision` columns to identify each draft. A `version` column can also supply the revision.
 
 Headers are case-insensitive. Blank rows are ignored. Quote fields containing commas. If you include extra columns, keep each row the same width as the header and leave unused cells empty.
 
 Save this example as `labels.csv` next to `label.txt`.
 
 ```csv
-market,label
-us,label.txt
+market,label,sku,revision
+us,label.txt,MAG-120,draft-04
 ```
 
 ```sh
-supplement-label-check batch labels.csv --output-dir audit
+supplement-label-check batch labels.csv --output-dir batch-report
 ```
 
 ```text
-Labels checked: 1. Labels with missing cues: 1.
-Wrote summary.csv and summary.json to audit
+Labels checked: 1. Labels with missing text cues: 1. Labels with ambiguous matches: 0. Rows with errors: 0.
+See batch-report/summary.csv or batch-report/summary.json.
 ```
 
-Both summaries list one row per label with the ruleset revision, cue counts, and missing and ambiguous rule IDs. The `review` count includes `ambiguous`.
+Start with `summary.csv` to sort by SKU, revision or issue. Both summaries list the ruleset revision, cue counts, missing and ambiguous rule IDs, and transcript line numbers when there is evidence. The `review` count includes `ambiguous`.
 
-The exit status is `0` when all labels have zero missing cues, `1` when any label has missing cues, and `2` on an input or output error. The command writes both summaries before returning `1` and preserves existing output files.
+Each row that fails validation or points to an unreadable transcript gets an error in both summaries. The other rows are still checked. An invalid header or CSV that cannot be parsed stops the batch.
+
+Batch exit status is `0` when all labels are checked and have no missing or ambiguous cues, `1` when findings need follow-up for either reason, and `2` on an input or output error. A failed row gives status `2` even when summaries were written.
 
 ## What is checked
 
@@ -106,7 +106,7 @@ git clone https://github.com/ByronLi0207/supplement-label-check
 cd supplement-label-check
 python -m pip install --upgrade pip
 pip install -e '.[dev]'
-sh scripts/check.sh
+python -m pytest -q
 ```
 
 MIT license.
