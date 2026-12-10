@@ -1,4 +1,5 @@
 from pathlib import Path
+from time import perf_counter
 
 import pytest
 
@@ -169,6 +170,21 @@ def test_positive_amounts_preserve_the_complete_evidence_range(text, rule_id, li
 @pytest.mark.parametrize("quantity", ["1 000", "1\u202f000", "1\u00a0000", "1 000,5"])
 def test_positive_grouped_ingredient_quantities_are_detectable(quantity):
     assert statuses(f"Medicinal ingredients\nVitamin C {quantity} mg")["CA-06"] == "present"
+
+
+@pytest.mark.parametrize(
+    ("prefix", "suffix", "rule_id", "expected"),
+    [
+        ("Directions: Use", "", "CA-07", "missing"),
+        ("Medicinal ingredients: Vitamin C", "", "CA-06", "missing"),
+        ("Directions: Use", " and take 1 capsule.", "CA-07", "review"),
+    ],
+)
+def test_grouped_numbers_without_a_unit_are_checked_promptly(prefix, suffix, rule_id, expected):
+    text = prefix + " 120" * 3000 + suffix
+    started = perf_counter()
+    assert statuses(text)[rule_id] == expected
+    assert perf_counter() - started < 3
 
 
 @pytest.mark.parametrize("quantity", ["\u22121 500", "\u22121\u202f500", "-1\u00a0500", "0 000"])

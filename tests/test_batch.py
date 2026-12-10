@@ -75,7 +75,7 @@ def test_spreadsheet_manifest_and_grouped_quantity(tmp_path):
     (folder / name).write_bytes(text.encode("utf-8-sig"))
     manifest = folder / "labels.csv"
     manifest.write_bytes(
-        f'\r\nLaBeL,MArKeT,Quantity\r\n \t\r\n"{name}", US ,"1,200"\r\n'.encode("utf-8-sig")
+        f'\r\n LaBeL , MArKeT ,Quantity\r\n \t\r\n"{name}", US ,"1,200"\r\n'.encode("utf-8-sig")
     )
 
     run = run_batch(tmp_path, manifest)
@@ -86,6 +86,26 @@ def test_spreadsheet_manifest_and_grouped_quantity(tmp_path):
     assert summary["labels"] == [{"manifest_line": 4, "market": "us", "label": name, **counts}]
     with (tmp_path / "audit" / "summary.csv").open(encoding="utf-8-sig", newline="") as stream:
         assert next(csv.DictReader(stream))["label"] == f"./{name}"
+
+
+@pytest.mark.parametrize(
+    "csv_data,line",
+    [
+        (' US , "{path}",note\r\n', 2),
+        (' , , \r\nUS,"{path}",note\r\n', 3),
+    ],
+)
+def test_batch_accepts_spreadsheet_spaces_and_empty_rows(tmp_path, csv_data, line):
+    manifest = tmp_path / "spreadsheet.csv"
+    label = tmp_path / "Magnesium, Citrus.txt"
+    label.write_bytes((EXAMPLES / "inputs" / "us-complete.txt").read_bytes())
+    manifest.write_bytes(("Market,Label,Notes\r\n" + csv_data.format(path=label.name)).encode("utf-8"))
+
+    run = run_batch(tmp_path, manifest)
+
+    assert run.returncode == 0, run.stderr
+    rows = json.loads((tmp_path / "audit" / "summary.json").read_text(encoding="utf-8"))["labels"]
+    assert [(row["manifest_line"], row["label"]) for row in rows] == [(line, label.name)]
 
 
 def test_ambiguous_cue_alone_keeps_success_status(tmp_path):
@@ -106,6 +126,7 @@ def test_ambiguous_cue_alone_keeps_success_status(tmp_path):
         ("\nmarket\nus\n", 2, "column 'label'"),
         ("market,label\n\nus\n", 3, "column 'label'"),
         ("market,label\n\nus,\n", 3, "column 'label'"),
+        ("market,label,notes\n\n,,waiting for a transcript\n", 3, "column 'market'"),
         ("market,label\n\nuk,draft.txt\n", 3, "column 'market'"),
         ("market,label\n\nus,draft, 1,200.txt\n", 3, "column 3"),
         ("market,label\nus,draft.txt\nus,absent.txt\n", 3, "column 'label'"),
@@ -124,6 +145,52 @@ def test_manifest_error_names_physical_line_and_column(tmp_path, content, line, 
     assert not (tmp_path / "audit").exists()
 
 
+@pytest.mark.parametrize("invalid", [b"\x00", b"\xe9"])
+def test_invalid_manifest_character_names_position(tmp_path, invalid):
+    manifest = tmp_path / "bad-export.csv"
+    manifest.write_bytes(b'market,label,notes\r\nus,draft.txt,"Checked\r\nby ' + invalid + b'"\r\n')
+
+    run = run_batch(tmp_path, manifest)
+
+    assert run.returncode == 2
+    assert f"{manifest.name}, line 3, character column 4" in run.stderr
+    assert "Re-export as UTF-8 CSV" in run.stderr
+    assert not (tmp_path / "audit").exists()
+
+
+@pytest.mark.parametrize(
+    "content,location,hint",
+    [
+        ('market,label\n\nus,"draft.txt\n', "line 3", "Check for matching double quotes"),
+        ("market;label\nus;draft.txt\n", "line 1, column 'market'", "comma-separated CSV"),
+        ("market,label,notes\nus,draft.txt\n", "line 2, column 'notes'", "Add an empty field if unused"),
+    ],
+)
+def test_malformed_manifest_error_explains_how_to_fix_it(tmp_path, content, location, hint):
+    manifest = tmp_path / "bad-export.csv"
+    manifest.write_text(content, encoding="utf-8")
+
+    run = run_batch(tmp_path, manifest)
+
+    assert run.returncode == 2
+    assert f"{manifest.name}, {location}" in run.stderr
+    assert hint in run.stderr
+    assert not (tmp_path / "audit").exists()
+
+
+def test_oversized_manifest_field_error_explains_how_to_fix_it(tmp_path):
+    manifest = tmp_path / "bad-export.csv"
+    notes = "A" * (csv.field_size_limit() + 1)
+    manifest.write_text(f"market,label,notes\nus,draft.txt,{notes}\n", encoding="utf-8")
+
+    run = run_batch(tmp_path, manifest)
+
+    assert run.returncode == 2
+    assert f"{manifest.name}, line 2" in run.stderr
+    assert "Shorten the field or remove its column" in run.stderr
+    assert not (tmp_path / "audit").exists()
+
+
 def test_batch_preserves_existing_summary_and_avoids_mixed_pair(tmp_path):
     output = tmp_path / "audit"
     output.mkdir()
@@ -133,5 +200,7 @@ def test_batch_preserves_existing_summary_and_avoids_mixed_pair(tmp_path):
     run = run_batch(tmp_path, EXAMPLES / "batch.csv")
 
     assert run.returncode == 2
+    assert str(previous.relative_to(tmp_path)) in run.stderr
+    assert "Choose a different output directory" in run.stderr
     assert previous.read_bytes() == b"previous summary\n"
     assert not (output / "summary.csv").exists()

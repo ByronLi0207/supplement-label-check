@@ -30,6 +30,15 @@ MAX_LABEL_BYTES = 1024 * 1024
 _REVIEW_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,31}")
 
 
+class TranscriptError(ValueError):
+    """A transcript file cannot be read as label text."""
+
+
+def _transcript_position(prefix: str) -> str:
+    lines = re.split(r"\r\n|[\r\n\u0085\u2028\u2029]", prefix)
+    return f"line {len(lines)}, column {len(lines[-1]) + 1}"
+
+
 def check_label(market: str, path: Path, *, review_id: Optional[str] = None) -> Report:
     market_name, scope, rules = MARKETS[market]
     if review_id is not None and not _REVIEW_ID.fullmatch(review_id):
@@ -38,15 +47,21 @@ def check_label(market: str, path: Path, *, review_id: Optional[str] = None) -> 
     with path.open("rb") as file:
         data = file.read(MAX_LABEL_BYTES + 1)
     if len(data) > MAX_LABEL_BYTES:
-        raise ValueError("label transcript exceeds the 1 MiB limit")
+        raise TranscriptError("label transcript exceeds the 1 MiB limit. Save only the label text in the file.")
     try:
         text = data.decode("utf-8-sig")
     except UnicodeDecodeError as error:
-        raise ValueError("label transcript must be UTF-8 plain text") from error
-    if any(ord(character) < 32 and character not in "\t\r\n" for character in text):
-        raise ValueError("label transcript must be plain text")
+        prefix = error.object[:error.start].decode("utf-8")
+        position = _transcript_position(prefix)
+        raise TranscriptError(f"{position}: invalid UTF-8. Save the transcript as UTF-8 plain text.") from error
+    control = re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", text)
+    if control:
+        position = _transcript_position(text[:control.start()])
+        code = ord(control[0])
+        raise TranscriptError(f"{position}: unexpected control character U+{code:04X}. "
+                              "Remove it and save the transcript as UTF-8 plain text.")
     if not text.strip():
-        raise ValueError("label transcript is empty")
+        raise TranscriptError("label transcript is empty. Add the label text and save the file.")
     return Report(market_name, scope, evaluate(text, rules), review_id=review_id)
 
 
@@ -96,8 +111,9 @@ def _batch_main(argv) -> int:
         if not rows:
             raise ValueError(f"{args.manifest}: manifest contains no labels")
         _write_outputs(args.output_dir, batch.summary_files(rows))
-    except FileExistsError:
-        print("Error: output already exists. Choose a different output directory.", file=sys.stderr)
+    except FileExistsError as error:
+        print(f"Error: output already exists at {error.filename}. Choose a different output directory.",
+              file=sys.stderr)
         return 2
     except (OSError, ValueError) as error:
         print(f"Error: {error}", file=sys.stderr)
@@ -126,8 +142,12 @@ def main(argv=None) -> int:
     try:
         report = check_label(args.market, args.label, review_id=args.review_id)
         _write_reports(report, args.output_dir)
-    except FileExistsError:
-        print("Error: output already exists. Choose a different output directory.", file=sys.stderr)
+    except FileExistsError as error:
+        print(f"Error: output already exists at {error.filename}. Choose a different output directory.",
+              file=sys.stderr)
+        return 2
+    except TranscriptError as error:
+        print(f"Error: {args.label}: {error}", file=sys.stderr)
         return 2
     except (OSError, ValueError) as error:
         print(f"Error: {error}", file=sys.stderr)

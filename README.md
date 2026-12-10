@@ -6,15 +6,15 @@ This is a self-checking aid. It gives no legal or regulatory advice and cannot s
 
 ## Install
 
+Requires Python 3.9 or newer, Git, and an internet connection for installation. Use a virtual environment if your Python installation is managed by the operating system.
+
 ```sh
 pip install git+https://github.com/ByronLi0207/supplement-label-check
 ```
 
-Python 3.9 or newer.
-
 ## Use
 
-Save the label text as a plain text file, for example:
+Save the following example as `label.txt` in your current directory. Use UTF-8 plain text, up to 1 MiB per label.
 
 ```text
 Ternwick Magnesium
@@ -42,7 +42,7 @@ Not found on the label:
 Wrote report.md and report.pdf to report
 ```
 
-Use `ca` instead of `us` for a Canadian label. English and French text on the same label is handled.
+Use `ca` instead of `us` for a Canadian label. English and French text can appear on the same label. Choose a fresh output directory for each run. The command exits with status `0` when both reports are written, even if there are missing cues.
 
 The two report files have the same content. For every rule they give the status, the matching lines, what to look for, and the source. The first page of the report for the label above:
 
@@ -52,14 +52,23 @@ More sample labels and their reports are in [examples/](examples/).
 
 ## Batch checks
 
-List label transcripts in a UTF-8 CSV with `market` (`us` or `ca`) and `label` columns. Relative label paths start from the CSV's directory. Headers are case-insensitive, blank lines are ignored, and fields containing commas need quotes.
+List label transcripts in a UTF-8 CSV with `market` (`us` or `ca`) and `label` columns. Relative label paths start from the CSV's directory.
+
+Headers are case-insensitive. Blank rows are ignored. Quote fields containing commas. If you include extra columns, keep each row the same width as the header and leave unused cells empty.
+
+Save this example as `labels.csv` next to `label.txt`.
+
+```csv
+market,label
+us,label.txt
+```
 
 ```sh
-supplement-label-check batch examples/batch.csv --output-dir audit
+supplement-label-check batch labels.csv --output-dir audit
 ```
 
 ```text
-Labels checked: 4. Labels with missing cues: 1.
+Labels checked: 1. Labels with missing cues: 1.
 Wrote summary.csv and summary.json to audit
 ```
 
@@ -90,7 +99,12 @@ The US rules follow 21 CFR 101.36 and the FDA Dietary Supplement Labeling Guide.
 
 ## Tests
 
+Clone the repository and run the checks in an activated virtual environment.
+
 ```sh
+git clone https://github.com/ByronLi0207/supplement-label-check
+cd supplement-label-check
+python -m pip install --upgrade pip
 pip install -e '.[dev]'
 sh scripts/check.sh
 ```

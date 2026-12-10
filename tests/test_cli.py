@@ -65,10 +65,16 @@ def test_cli_accepts_utf8_bom_and_does_not_echo_label_text(tmp_path):
 
 
 @pytest.mark.parametrize(
-    ("content", "message"),
-    [(b"\xff", "UTF-8"), (b" \n\t", "empty"), (b"PDF\x00fake", "plain text")],
+    ("content", "message", "fix"),
+    [
+        (b" \n\t", "empty", "Add the label text"),
+        ("Supplement Facts\r\n\r\nAmount\u00a0".encode("utf-8-sig") + b"\x96",
+         "line 3, column 8: invalid UTF-8", "Save the transcript as UTF-8 plain text"),
+        ("Supplement Facts\u2028\r\nAmount".encode() + b"\x00 Per Serving",
+         "line 3, column 7: unexpected control character U+0000", "Remove it"),
+    ],
 )
-def test_cli_rejects_invalid_transcripts_without_creating_an_output(tmp_path, content, message):
+def test_cli_rejects_invalid_transcripts_without_creating_an_output(tmp_path, content, message, fix):
     label = tmp_path / "input.txt"
     label.write_bytes(content)
     output = tmp_path / "output"
@@ -76,7 +82,9 @@ def test_cli_rejects_invalid_transcripts_without_creating_an_output(tmp_path, co
     run = run_cli("ca", label, output)
 
     assert run.returncode == 2
+    assert str(label) in run.stderr
     assert message in run.stderr
+    assert fix in run.stderr
     assert not output.exists()
 
 
@@ -91,8 +99,24 @@ def test_cli_preserves_existing_report_and_avoids_a_mixed_pair(tmp_path):
     run = run_cli("us", label, output)
 
     assert run.returncode == 2
+    assert str(previous) in run.stderr
+    assert "Choose a different output directory" in run.stderr
     assert previous.read_bytes() == b"previous PDF"
     assert not (output / "report.md").exists()
+
+
+def test_cli_identifies_file_used_as_output_directory(tmp_path):
+    label = tmp_path / "draft.txt"
+    label.write_text("Supplement Facts\n", encoding="utf-8")
+    output = tmp_path / "existing file"
+    output.write_bytes(b"previous contents")
+
+    run = run_cli("us", label, output)
+
+    assert run.returncode == 2
+    assert str(output) in run.stderr
+    assert "Choose a different output directory" in run.stderr
+    assert output.read_bytes() == b"previous contents"
 
 
 def test_cli_checks_a_french_only_canadian_transcript(tmp_path):
@@ -122,7 +146,9 @@ def test_cli_rejects_an_oversize_transcript(tmp_path):
     run = run_cli("us", label, output)
 
     assert run.returncode == 2
+    assert str(label) in run.stderr
     assert "1 MiB" in run.stderr
+    assert "Save only the label text" in run.stderr
     assert not output.exists()
 
 
@@ -182,7 +208,7 @@ def test_cli_rejects_invalid_review_identifiers_without_writing(tmp_path, review
     run = run_cli("us", label, output, "--review-id", review_id)
 
     assert run.returncode == 2
-    assert "--review-id must be" in run.stderr
+    assert run.stderr.startswith("Error: --review-id must be")
     assert not output.exists()
 
 

@@ -188,7 +188,7 @@ _FACTS_COLUMN_START = (
 )
 _WRAPPED_INGREDIENTS_LIST = (
     rf"{_INGREDIENT_SECTION}[ \t]*:[ \t]*(?:\n[ \t]*)+"
-    rf"(?![ \t]*{_FACTS_COLUMN_START})[^\s:;|]"
+    rf"(?=[^\s:;|])(?!{_FACTS_COLUMN_START})."
 )
 _FACTS_END = re.compile(
     rf"{_ROW_START}(?:{_BODY_BOUNDARY}|{_FACTS_HEADING}|{_FRONT_MARKER}|{_INGREDIENTS_WITH_TEXT}|"

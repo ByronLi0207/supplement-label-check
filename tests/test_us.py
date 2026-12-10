@@ -1,4 +1,5 @@
 from pathlib import Path
+from time import perf_counter
 
 import pytest
 
@@ -400,6 +401,13 @@ def test_facts_pointer_alone_does_not_supply_the_title():
 def test_standalone_ingredient_column_keeps_facts_section_open(heading):
     text = f"Supplement Facts\nServing Size 2 Capsules\n{heading}\nAmount Per Serving"
     assert statuses(text)["US-AMOUNT-HEADING"] == "present"
+
+
+def test_padded_blank_ingredient_line_keeps_facts_section_open():
+    text = f"Supplement Facts\nServing Size 2 Capsules\nIngredients:\n{' ' * 1024}\nAmount Per Serving"
+    started = perf_counter()
+    assert statuses(text)["US-AMOUNT-HEADING"] == "present"
+    assert perf_counter() - started < 3
 
 
 @pytest.mark.parametrize(

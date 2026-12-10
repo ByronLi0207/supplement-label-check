@@ -141,7 +141,6 @@ The check script uses a POSIX shell. In PowerShell, run its Python commands in o
 ```powershell
 python -m pytest -q
 python examples/run_demo.py --check
-python scripts/check_cjk.py
 ```
 
 The demo check verifies the four base examples and both walkthroughs, including their Markdown, PDF text and PDF links. Run `python -m pytest -q tests/test_cli.py -k bilingual` to check heading whitespace variants.

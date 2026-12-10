@@ -72,9 +72,11 @@ _FRACTION = (
     rf"(?:[0-9]+[ \t]+)?{_DECIMAL}"
     rf"(?:{_QUANTITY_SPACE}[/⁄]{_QUANTITY_SPACE}{_QUANTITY_SIGN}{_DECIMAL})+"
 )
-_VULGAR_FRACTION = r"(?:[0-9]+[ \t]*)?[¼½¾⅐-⅞↉]"
+_VULGAR_DIGIT = r"[¼½¾⅐-⅞↉]"
+_VULGAR_FRACTION = rf"(?:[0-9]+[ \t]*)?{_VULGAR_DIGIT}"
 _QUANTITY_VALUE = rf"{_QUANTITY_SIGN}(?:{_FRACTION}|{_VULGAR_FRACTION}|{_DECIMAL})"
-_QUANTITY_TOKEN = rf"(?<![\w.,/⁄{_QUANTITY_SIGNS}])(?P<quantity>{_QUANTITY_VALUE})"
+_QUANTITY_START = rf"(?<![\w.,/⁄{_QUANTITY_SIGNS}])"
+_QUANTITY_TOKEN = rf"{_QUANTITY_START}(?P<quantity>{_QUANTITY_VALUE})"
 _DOSE_RANGE = (
     rf"(?:{_QUANTITY_SPACE}(?:[-‐‑–—]|\b(?:to|[àa])\b){_QUANTITY_SPACE}"
     rf"(?P<upper>{_QUANTITY_VALUE}))?"
@@ -261,8 +263,17 @@ _EXPIRY_DECLARATION = re.compile(
 )
 _PACKAGE_QUALIFIER = rf"[ \t]*(?:\n[ \t]*)?{_PACKAGE_REFERENCE}"
 _QUANTITY_UNIT_GAP = rf"[ \t]*(?:\n[ \t]*(?!{_NEXT_HEADING}{_HEADING_END}))?"
+# Skip the whole digit run after a failed amount match if its ending cannot
+# continue into a quantity or unit. Otherwise retry at the next digit group.
+_GROUPED_NUMBER_WITHOUT_UNIT = (
+    rf"{_QUANTITY_START}{SPACE_GROUPED_INTEGER}"
+    rf"(?={_QUANTITY_SPACE}(?:\Z|[;|:)]|[.,](?![0-9])|"
+    rf"(?!(?:{_DOSE_UNIT}|{_AMOUNT_UNIT}|to|[àa])\b|{_VULGAR_DIGIT})[^\W\d_]))"
+)
 _DOSE_AMOUNT = re.compile(
-    rf"{_QUANTITY_TOKEN}{_DOSE_RANGE}{_QUANTITY_UNIT_GAP}{_DOSE_UNIT}\b(?!{_PACKAGE_QUALIFIER})", _FLAGS
+    rf"{_QUANTITY_TOKEN}{_DOSE_RANGE}{_QUANTITY_UNIT_GAP}{_DOSE_UNIT}\b(?!{_PACKAGE_QUALIFIER})"
+    rf"|{_GROUPED_NUMBER_WITHOUT_UNIT}",
+    _FLAGS,
 )
 _CONCENTRATION_MEASURE = (
     rf"(?:{_WEIGHT_OR_VOLUME}|(?:kilo|milli|micro)?gram(?:me)?s?|(?:milli|centi)?lit(?:re|er)s?)"
@@ -277,6 +288,7 @@ _INGREDIENT_AMOUNT = re.compile(
     rf"(?P<basis>{_CONCENTRATION_BASIS})?",
     _FLAGS,
 )
+_INGREDIENT_AMOUNT_SEARCH = re.compile(rf"{_INGREDIENT_AMOUNT.pattern}|{_GROUPED_NUMBER_WITHOUT_UNIT}", _FLAGS)
 _INGREDIENT_AGGREGATE = re.compile(
     r"^(?:(?:total(?:e|es|s)?|totaux|(?:total[ \t]+)?(?:amount|quantity)|quantit[ée]s?)\b|"
     r"(?:each|per|par|pour[ \t]+chaque)\b|serving[ \t]+size\b|contains?\b|contient\b)",
@@ -526,6 +538,8 @@ def _recommended_use_cue(text: str) -> tuple[str, tuple[Span, ...]]:
 def _validated_amounts(matches: Iterator[re.Match[str]]) -> Iterator[tuple[re.Match[str], bool]]:
     """Yield positive amount matches and whether a range needs interpretation."""
     for amount in matches:
+        if amount["quantity"] is None:
+            continue
         quantity = _normalize_fraction_spacing(amount["quantity"])
         if not is_positive_quantity(quantity):
             continue
@@ -556,7 +570,7 @@ def _ingredient_quantity_cue(text: str) -> tuple[str, tuple[Span, ...]]:
     ambiguous = None
     for block in _INGREDIENT_BLOCK.finditer(text):
         body_start, body_end = block.span("body")
-        for amount, _ in _validated_amounts(_INGREDIENT_AMOUNT.finditer(text, body_start, body_end)):
+        for amount, _ in _validated_amounts(_INGREDIENT_AMOUNT_SEARCH.finditer(text, body_start, body_end)):
             name = _ingredient_row_prefix(text, body_start, amount.start())
             if _INGREDIENT_AGGREGATE.match(name) or _INGREDIENT_AMOUNT.match(name) or _INGREDIENT_NAVIGATION.search(name):
                 continue
