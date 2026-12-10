@@ -50,14 +50,19 @@ Store tightly closed.
 
 Canadian transcripts may use English, French or both. The checker recognizes slash (`/`) and vertical bar (`|`) separators in supported English/French heading pairs, in either language order. It treats ordinary and narrow nonbreaking spaces as horizontal spaces and recognizes Unicode next-line, line and paragraph separators as line breaks. For US transcripts, the first recognizable `Supplement Facts` section supplies the serving-size and amount-heading checks. Review any additional facts sections against the artwork.
 
-Run commands that use `examples/` from the root of a clone.
+Run commands that use `examples/` from the root of a clone. Choose a fresh output directory for each run.
 
 ### Check a Canadian label
 
-Use `ca` instead of `us` for a Canadian label. English and French text can appear on the same label. Choose a fresh output directory for each run. The command exits with status `0` when both reports are written, even if there are missing cues.
+Use `ca` for a Canadian label. English and French text can appear on the same label. The command exits with status `0` when both reports are written, even if there are missing cues.
 
 ```sh
 supplement-label-check ca examples/inputs/ca-gaps.txt --output-dir demo/ca-gaps
+```
+
+```text
+Checks with no matching text: 9. Checks with ambiguous matches: 0.
+See demo/ca-gaps/report.md or demo/ca-gaps/report.pdf for findings and manual checks.
 ```
 
 ### Check a US sample label
@@ -66,7 +71,12 @@ supplement-label-check ca examples/inputs/ca-gaps.txt --output-dir demo/ca-gaps
 supplement-label-check us examples/inputs/us-gaps.txt --output-dir demo/us-gaps
 ```
 
-Each command writes `report.md` and `report.pdf` to its output directory. Use a separate output directory for each label. The CLI preserves any existing report files. A successful exit means that both reports were generated. Findings are in the reports.
+```text
+Checks with no matching text: 4. Checks with ambiguous matches: 0.
+See demo/us-gaps/report.md or demo/us-gaps/report.pdf for findings and manual checks.
+```
+
+Each command writes `report.md` and `report.pdf` to its output directory. The CLI preserves any existing report files. A successful exit means that both reports were generated. Findings are in the reports.
 
 ### Add a review ID
 
@@ -77,6 +87,13 @@ Both formats show the installed tool version and the ruleset revision. To pair t
 supplement-label-check us examples/inputs/us-gaps.txt --output-dir review-report --review-id draft-04
 ```
 
+```text
+Checks with no matching text: 4. Checks with ambiguous matches: 0.
+See review-report/report.md or review-report/report.pdf for findings and manual checks.
+```
+
+The Markdown report shows `Review ID: draft-04`.
+
 ### Bilingual Canadian walkthrough
 
 The fictional transcript uses English-first and French-first headings, both heading separators and wrapped declarations. Follow the ingredient evidence at lines 5–7 and the directions evidence at lines 9–11. [Transcript](../examples/inputs/ca-bilingual.txt), [Expected Markdown report](../examples/reports/ca-bilingual.md), [Expected PDF report](../examples/reports/ca-bilingual.pdf).
@@ -85,12 +102,22 @@ The fictional transcript uses English-first and French-first headings, both head
 supplement-label-check ca examples/inputs/ca-bilingual.txt --output-dir demo/ca-bilingual
 ```
 
+```text
+Checks with no matching text: 6. Checks with ambiguous matches: 0.
+See demo/ca-bilingual/report.md or demo/ca-bilingual/report.pdf for findings and manual checks.
+```
+
 ### Ambiguous US serving size
 
 Line 6 of the fictional transcript gives the serving size as `1 g (500 mg)`. The report flags the conflicting quantities for manual review, points to line 6 and cites 21 CFR 101.36(b)(1)(i). [Transcript](../examples/inputs/us-ambiguous.txt), [Serving-size finding and sources](../examples/reports/us-ambiguous.md#rule-us-serving-size), [Full PDF](../examples/reports/us-ambiguous.pdf).
 
 ```sh
 supplement-label-check us examples/inputs/us-ambiguous.txt --output-dir demo/us-ambiguous
+```
+
+```text
+Checks with no matching text: 0. Checks with ambiguous matches: 1.
+See demo/us-ambiguous/report.md or demo/us-ambiguous/report.pdf for findings and manual checks.
 ```
 
 ## Check a list of labels
@@ -121,12 +148,12 @@ Use the [sample artwork list](../examples/artwork-list.csv) from the root of a c
 Add `--corrections` to get one row per missing cue, ambiguous cue, or serving size and directions conflict. Include `SKU`, `Artwork Rev` (or `Revision`), `Supplier`, and `Artwork File` so the recipient can find the right proof. `Label` is the path to its text transcript.
 
 ```sh
-supplement-label-check batch examples/artwork-list.csv --output-dir correction-report --corrections
+supplement-label-check batch examples/artwork-list.csv --output-dir fixes --corrections
 ```
 
 ```text
 Corrections found: 1. Labels checked: 1.
-See correction-report/corrections.csv.
+See fixes/corrections.csv.
 ```
 
 The row for `DEMO-31`, revision `R03`, names `DEMO-31_R03.pdf` and quotes transcript lines `6, 12`. Check the approved dose before changing either line. A missing cue with no source line reads `No matching text`.
@@ -134,6 +161,12 @@ The row for `DEMO-31`, revision `R03`, names `DEMO-31_R03.pdf` and quotes transc
 Use the default CSV to filter by supplier or rule. Use `--format markdown` to write a shorter review table in `corrections.md`. Populated CSV reports omit columns with no values. The command exits with `0` for an empty list, `1` when there are corrections, and `2` if an input or output fails. Fix any input errors and rerun to get the full list.
 
 ## Compare a proof with approved specs
+
+Run `supplement-label-check compare-specs --help` to see the required CSVs and available options. The help includes this description.
+
+```text
+Compare proof amounts and capsule counts with approved specs.
+```
 
 Use the [sample proof](../examples/spec-draft.csv) and [approved specs](../examples/spec-approved.csv) from the root of a clone.
 Use two UTF-8 CSVs for the same run. Both need `SKU`, `Ingredient ID`, `Amount per Serving`, `Unit`, and `Net Contents (capsules)`. Include `Ingredient` for the ingredient name. Each SKU and revision can have several ingredients. Enter the capsule count once or repeat the same number on its ingredient rows.
@@ -187,7 +220,18 @@ For `DEMO-07/R03`, `AS-DEMO-07-02` lists 200 mg of calcium at 15% DV and 60 caps
 
 The check flags different fixed counts of tablets or capsules in the declared serving and the directions for one dose. It reads English and French wording and skips ranges and unclear doses. When it recognizes a divided daily total, the single-label terminal output and reports explain why the comparison was skipped.
 
-Run this synthetic example from the root of a cloned repository.
+Run this synthetic example from the root of a clone.
+
+```sh
+supplement-label-check us examples/inputs/us-serving-dose-mismatch.txt --output-dir dose
+```
+
+```text
+Checks with no matching text: 0. Checks with ambiguous matches: 0. Serving size and directions conflicts: 1.
+See dose/report.md or dose/report.pdf for findings and manual checks.
+```
+
+Use `--details` to show both excerpts in the terminal.
 
 ```sh
 supplement-label-check us examples/inputs/us-serving-dose-mismatch.txt --output-dir dose-report --details
@@ -202,7 +246,11 @@ Directions (line 12):
 Directions: Adults take 3 capsules with a meal.
 ```
 
-Both reports include the excerpts. Use `--details` to see them in the terminal. In a batch with a conflict, `issue_lines` lists `SERVING-DOSE-MISMATCH`, and `serving_dose_mismatch` gives both excerpts and their line numbers.
+Both reports include the excerpts. In a batch with a conflict, `issue_lines` lists `SERVING-DOSE-MISMATCH`, and `serving_dose_mismatch` gives both excerpts and their line numbers.
+
+## Check a label record from NIH
+
+Follow the [NIH case study](case-dsld.md) to download a label record, prepare its transcript and check the report.
 
 ## Example results
 
