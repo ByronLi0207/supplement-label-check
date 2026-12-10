@@ -1,0 +1,6 @@
+SKU,Approved Spec ID,Ingredient ID,Ingredient,Amount per Serving,Unit,%DV,Bottle Count
+DEMO-07,AS-DEMO-07-02,CA-01,Calcium,200,mg,15,60
+DEMO-07,AS-DEMO-07-02,FO-01,Folate,400,mcg DFE,100,60
+DEMO-12,AS-DEMO-12-01,B12-01,Vitamin B12,25,mcg,1000,60
+DEMO-18,AS-DEMO-18-03,FO-01,Folate,400,mcg DFE,100,30
+DEMO-99,AS-DEMO-99-01,C-01,Vitamin C,60,mg,67,90

@@ -142,7 +142,7 @@ Put `Artwork Rev` in the proof, or use `--artwork-register` with the path to a C
 
 Headers ignore case and extra spaces. Blank rows are skipped. Write decimals with a point and quote grouped numbers such as `"1,250.5"`. The comparison uses exact decimal values and unit text, ignoring case and extra spaces in units. It reports blank proof values and ingredients missing from either input. Use the same units in both inputs.
 
-For an ingredient with an amount or unit difference, `%DV Change` shows the corresponding change when both inputs give a numeric `%DV`, such as `19` or `19%`. Compare the supplied %DV values separately when the amounts and units match.
+For an ingredient with an amount or unit difference, `%DV Change` shows the corresponding change when both inputs give a numeric `%DV`, such as `19` or `19%`. Add `--check-dv` to also report changes in %DV alone. The check uses the numbers supplied in the two files and skips the comparison if either value is blank or nonnumeric.
 
 ```sh
 supplement-label-check compare-specs examples/spec-draft.csv examples/spec-approved.csv --output-dir spec-report
@@ -161,6 +161,27 @@ See spec-report/spec-differences.csv.
 | DEMO-07 | Net Contents | Count differs | 90 capsules | 60 capsules | |
 
 The default CSV gives ingredient IDs, artwork details, match columns, and source CSV names and row numbers. It omits columns with no values when there are differences. Use `--format markdown` to write a shorter review table in `spec-differences.md`. To keep leading zeros in Excel, import the ID columns as Text. The command exits with `0` for an empty comparison table, `1` for differences, and `2` for input or output errors.
+
+### Check a weekly proof list
+
+Pass the proof export, the full approved master, and `--scope` with a UTF-8 CSV listing the proofs due that week. Use one row per `SKU` and `Artwork Rev`. Add `Supplier` and `Artwork File` to identify missing proofs in the report. The list defines the scope. Any dates in the export can stay as written.
+
+Proofs must match both keys in the list after trimming spaces. If the proof export has no revision, use `--artwork-register` with the register of proofs received. Approved specs match by SKU, or by SKU and artwork revision if the master has an `Artwork Rev` column. Add `Approved Spec ID` to the master to carry its spec number into the report. The proof and master may also use `Bottle Count` for the number of capsules.
+
+The scope report includes only listed pairs. It gives one row for each missing proof and includes changes in supplied numeric `%DV`. The CSV gives units alongside the values. Use `--format markdown` to write the review in Markdown. The command writes one file. Status `1` covers differences and missing proofs.
+
+Run this example from the root of a clone. All three inputs contain synthetic data. [Proof export](../examples/spec-draft.csv) · [Approved master](../examples/weekly-approved.csv) · [Expected proofs](../examples/weekly-scope.csv)
+
+```sh
+supplement-label-check compare-specs examples/spec-draft.csv examples/weekly-approved.csv --scope examples/weekly-scope.csv --output-dir demo/weekly-specs
+```
+
+```text
+Differences found: 3. Expected proofs missing: 1. SKU and revision pairs affected: 3.
+See demo/weekly-specs/spec-differences.csv.
+```
+
+For `DEMO-07/R03`, `AS-DEMO-07-02` lists 200 mg of calcium at 15% DV and 60 capsules per bottle. The proof shows 250 mg at 19% DV and 90 capsules per bottle. For `DEMO-12/R03`, only %DV changes, from 1042% to 1000%. The report lists `DEMO-18/R04` as `Proof not received`.
 
 ## Compare the serving size with the directions
 

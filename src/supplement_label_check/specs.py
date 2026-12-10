@@ -8,6 +8,7 @@ import re
 from typing import Iterator, Optional
 
 from .batch import _records
+from .reports import _PACKAGE_VERSION
 from .table_output import _markdown_cell, table_file
 
 
@@ -17,10 +18,16 @@ SPEC_FIELDS = (
     "Proof CSV", "Proof Row", "Approved CSV", "Approved Row", "Match By",
 )
 _MARKDOWN_FIELDS = ("SKU", "Revision", "Artwork File", "Item", "Problem", "Proof", "Approved")
+_WEEKLY_FIELDS = (
+    "SKU", "Revision", "Supplier", "Artwork File", "Approved Spec ID",
+    "Ingredient ID", "Item", "Problem", "Proof", "Approved",
+)
+PROOF_NOT_RECEIVED = "Proof not received"
 _AMOUNT = "amount per serving"
 _COUNT = "net contents (capsules)"
 _DAILY_VALUE = "%dv"
 _INGREDIENT_ID = "ingredient id"
+_APPROVED_SPEC_ID = "approved spec id"
 _SPEC_HEADERS = ("sku", _INGREDIENT_ID, _AMOUNT, "unit", _COUNT)
 _ARTWORK_FIELDS = ("supplier", "artwork file", "artwork date")
 _NUMBER = re.compile(r"(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)(?:\.[0-9]+)?|\.[0-9]+")
@@ -45,7 +52,7 @@ class _Row:
         return ValueError(f"{self.path}, line {self.line}, column {column!r}: {message}")
 
 
-def _read_csv(path: Path, required: tuple[str, ...]) -> Iterator[_Row]:
+def _read_csv(path: Path, required: tuple[str, ...], *, weekly: bool = False) -> Iterator[_Row]:
     with path.open(encoding="utf-8-sig", errors="surrogateescape", newline="") as file:
         records = _records(file, path)
         line, header = next(records, (1, []))
@@ -54,6 +61,8 @@ def _read_csv(path: Path, required: tuple[str, ...]) -> Iterator[_Row]:
             name = _normalized(cell)
             if name in ("artwork rev", "artwork revision", "version"):
                 name = "revision"
+            if weekly and name == "bottle count":
+                name = _COUNT
             if not name:
                 raise ValueError(f"{path}, line {line}, column {index}: empty header. Add a column name.")
             if name in headers:
@@ -135,14 +144,23 @@ class _Product:
     artwork: dict[str, str] = field(default_factory=dict)
     net_count: Optional[Decimal] = None
     net_row: Optional[_Row] = None
+    spec_id: str = ""
 
 
-def _products(path: Path, *, approved: bool, register: Optional[dict[str, dict[str, _Row]]] = None
-              ) -> tuple[dict[tuple[str, str], _Product], bool]:
+def _products(
+    path: Path, *, approved: bool, register: Optional[dict[str, dict[str, _Row]]] = None,
+    scope: Optional[dict[str, dict[str, _Row]]] = None,
+) -> tuple[dict[tuple[str, str], _Product], bool]:
     products: dict[tuple[str, str], _Product] = {}
     versioned = False
-    for row in _read_csv(path, _SPEC_HEADERS):
+    for row in _read_csv(path, _SPEC_HEADERS, weekly=scope is not None):
         sku = _required_value(row, "sku")
+        if scope is not None:
+            if sku not in scope:
+                continue
+            stated_revision = row.get("revision").strip()
+            if stated_revision and stated_revision not in scope[sku]:
+                continue
         if approved:
             versioned = "revision" in row.headers
             revision = row.get("revision")
@@ -151,10 +169,17 @@ def _products(path: Path, *, approved: bool, register: Optional[dict[str, dict[s
             register_row = None
         else:
             revision, register_row = _proof_revision(row, sku, register)
+            if scope is not None and revision.strip() not in scope[sku]:
+                continue
         key = (sku, revision.strip())
         if key not in products:
             products[key] = _Product(row, revision)
         product = products[key]
+        if approved and scope is not None:
+            spec_id = row.get(_APPROVED_SPEC_ID).strip()
+            if spec_id and product.spec_id and spec_id != product.spec_id:
+                raise row.error(_APPROVED_SPEC_ID, "conflicting approved spec ID. Use one ID for this SKU and revision.")
+            product.spec_id = product.spec_id or spec_id
         for name in _ARTWORK_FIELDS:
             value = (register_row.get(name) if register_row else "") or row.get(name)
             if value.strip():
@@ -180,7 +205,7 @@ def _products(path: Path, *, approved: bool, register: Optional[dict[str, dict[s
                 product.net_row = row
             elif count != product.net_count:
                 raise row.error(_COUNT, f"conflicting capsule count. Check this value against line {product.net_row.line}.")
-    if not products:
+    if not products and scope is None:
         raise ValueError(f"{path}, line 2, column 'SKU': no data rows. Add at least one ingredient row.")
     if approved:
         for product in products.values():
@@ -193,7 +218,9 @@ def _display(value: Optional[Decimal]) -> str:
     return "" if value is None else format(value, "f")
 
 
-def _ingredient_differences(proof: Optional[_Product], approved: Optional[_Product]) -> Iterator[dict]:
+def _ingredient_differences(
+    proof: Optional[_Product], approved: Optional[_Product], *, check_dv: bool = False,
+) -> Iterator[dict]:
     before = proof.ingredients if proof else {}
     after = approved.ingredients if approved else {}
     for key in sorted(before.keys() | after.keys()):
@@ -203,6 +230,10 @@ def _ingredient_differences(proof: Optional[_Product], approved: Optional[_Produ
         spec_unit = spec_row.get("unit") if spec_row else ""
         amount_differs = draft_amount != spec_amount
         unit_differs = _normalized(draft_unit) != _normalized(spec_unit)
+        draft_dv = _daily_value(draft_row)
+        spec_dv = _daily_value(spec_row)
+        dv_differs = draft_dv is not None and spec_dv is not None and draft_dv != spec_dv
+        check = "Amount per Serving"
         if draft_row is None:
             problem = "Missing from proof"
         elif spec_row is None:
@@ -217,30 +248,37 @@ def _ingredient_differences(proof: Optional[_Product], approved: Optional[_Produ
             problem = "Amount differs"
         elif unit_differs:
             problem = "Unit differs"
+        elif check_dv and dv_differs:
+            check = "%DV"
+            problem = "%DV differs"
+            draft_amount, spec_amount = draft_dv, spec_dv
+            draft_unit = spec_unit = "%"
         else:
             continue
 
-        dv_change = ""
-        draft_dv = _daily_value(draft_row)
-        spec_dv = _daily_value(spec_row)
-        if draft_dv is not None and spec_dv is not None and draft_dv != spec_dv:
-            dv_change = f"{_display(draft_dv)}% to {_display(spec_dv)}%"
+        draft_percent = spec_percent = ""
+        if dv_differs and check != "%DV":
+            draft_percent, spec_percent = f"{_display(draft_dv)}%", f"{_display(spec_dv)}%"
 
         source = draft_row or spec_row
-        yield {
+        difference = {
             "Ingredient ID": source.get(_INGREDIENT_ID),
             "Ingredient": (draft_row.get("ingredient") if draft_row else "") or
                           (spec_row.get("ingredient") if spec_row else ""),
-            "Check": "Amount per Serving",
+            "Check": check,
             "Problem": problem,
             "Proof Value": _display(draft_amount),
             "Proof Unit": draft_unit,
             "Approved Value": _display(spec_amount),
             "Approved Unit": spec_unit,
-            "%DV Change": dv_change,
+            "%DV Change": f"{draft_percent} to {spec_percent}" if draft_percent else "",
             "Proof Row": draft_row.line if draft_row else "",
             "Approved Row": spec_row.line if spec_row else "",
         }
+        if check_dv and draft_percent:
+            difference["Proof %DV"] = draft_percent
+            difference["Approved %DV"] = spec_percent
+        yield difference
 
 
 def _package_difference(proof: Optional[_Product], approved: Optional[_Product]) -> Iterator[dict]:
@@ -268,72 +306,117 @@ def _package_difference(proof: Optional[_Product], approved: Optional[_Product])
     }
 
 
-def compare_specs(proof_csv: Path, approved_csv: Path, artwork_register: Optional[Path]) -> tuple[list[dict], int]:
+def compare_specs(
+    proof_csv: Path, approved_csv: Path, artwork_register: Optional[Path],
+    *, scope_csv: Optional[Path] = None, check_dv: bool = False,
+) -> tuple[list[dict], int]:
     register = _read_artwork(artwork_register) if artwork_register else None
-    proofs, _ = _products(proof_csv, approved=False, register=register)
-    specs, versioned = _products(approved_csv, approved=True)
+    scope = _read_artwork(scope_csv) if scope_csv else None
+    if scope is not None and not scope:
+        raise ValueError(f"{scope_csv}, line 2, column 'SKU': no data rows. Add at least one SKU and artwork revision.")
+    proofs, _ = _products(proof_csv, approved=False, register=register, scope=scope)
+    specs, versioned = _products(approved_csv, approved=True, scope=scope)
 
-    approved_keys = {key: key if versioned else (key[0], "") for key in proofs}
-    approved_only = specs.keys() - set(approved_keys.values())
+    if scope is not None:
+        keys = {(sku, revision) for sku, revisions in scope.items() for revision in revisions}
+    else:
+        matched = {key if versioned else (key[0], "") for key in proofs}
+        keys = proofs.keys() | (specs.keys() - matched)
     rows = []
     affected = 0
     match_by = "SKU and revision" if versioned else "SKU"
     ingredient_match = "SKU, revision and ingredient ID" if versioned else "SKU and ingredient ID"
-    for key in sorted(proofs.keys() | approved_only):
+    for key in sorted(keys):
         proof = proofs.get(key)
-        approved = specs.get(approved_keys.get(key, key))
+        approved = specs.get(key if versioned else (key[0], ""))
         product = proof or approved
+        due = scope[key[0]][key[1]] if scope is not None else None
+        artwork = product.artwork if product else {}
         common = {
-            "SKU": product.row.get("sku"),
-            "Revision": product.revision,
-            "Supplier": product.artwork.get("supplier", ""),
-            "Artwork File": product.artwork.get("artwork file", ""),
-            "Artwork Date": product.artwork.get("artwork date", ""),
+            "SKU": due.get("sku") if due else product.row.get("sku"),
+            "Revision": due.get("revision") if due else product.revision,
+            "Supplier": (due.get("supplier").strip() if due else "") or artwork.get("supplier", ""),
+            "Artwork File": (due.get("artwork file").strip() if due else "") or artwork.get("artwork file", ""),
+            "Artwork Date": artwork.get("artwork date", ""),
             "Proof CSV": proof_csv.name,
             "Approved CSV": approved_csv.name,
         }
+        if due:
+            common["Approved Spec ID"] = approved.spec_id if approved else ""
+            if not proof or not approved:
+                problem = PROOF_NOT_RECEIVED if not proof else "Approved specs missing"
+                rows.append({**common, "Check": "Artwork", "Problem": problem})
+                affected += 1
+                continue
         first = len(rows)
-        rows.extend({**common, **row, "Match By": ingredient_match} for row in _ingredient_differences(proof, approved))
+        ingredient_rows = _ingredient_differences(proof, approved, check_dv=check_dv or due is not None)
+        rows.extend({**common, **row, "Match By": ingredient_match} for row in ingredient_rows)
         rows.extend({**common, **row, "Match By": match_by} for row in _package_difference(proof, approved))
         affected += int(len(rows) > first)
     return rows, affected
 
 
-def _markdown_value(row: dict, side: str, common_unit: str) -> str:
-    value = row[f"{side} Value"]
-    unit = row[f"{side} Unit"].strip()
+def _value_with_unit(row: dict, side: str, common_unit: str) -> str:
+    value = row.get(f"{side} Value", "")
+    unit = row.get(f"{side} Unit", "").strip()
     if not value or not unit or common_unit:
         return value
     return f"{value}%" if unit == "%" else f"{value} {unit}"
 
 
-def difference_file(rows: list[dict], output_format: str) -> tuple[str, bytes]:
+def difference_file(
+    rows: list[dict], output_format: str, *, scope_sources: Optional[tuple[Path, Path, Path]] = None,
+) -> tuple[str, bytes]:
+    weekly = scope_sources is not None
     optional_fields = ("%DV Change",) if any(row.get("%DV Change") for row in rows) else ()
-    if output_format != "markdown":
+    if output_format != "markdown" and not weekly:
         return table_file("spec-differences", SPEC_FIELDS + optional_fields, rows, output_format)
 
     units = {
         row[f"{side} Unit"].strip()
         for row in rows
         for side in ("Proof", "Approved")
-        if row[f"{side} Value"]
+        if row.get(f"{side} Value")
     }
-    common_unit = units.pop() if len(units) == 1 else ""
-    markdown_rows = []
+    common_unit = ""
+    if output_format == "markdown" and len(units) == 1 and not (weekly and optional_fields):
+        common_unit = units.pop()
+    display_rows = []
     for row in rows:
-        ingredient = " ".join(part for part in (row.get("Ingredient ID"), row.get("Ingredient")) if part)
+        ingredient_id = row.get("Ingredient ID") if output_format == "markdown" else ""
+        ingredient = " ".join(part for part in (ingredient_id, row.get("Ingredient")) if part)
         item = f"{ingredient} ({row['Check']})" if ingredient else row["Check"]
-        markdown_rows.append({
+        proof = _value_with_unit(row, "Proof", common_unit)
+        approved = _value_with_unit(row, "Approved", common_unit)
+        problem = row["Problem"]
+        if weekly and row.get("%DV Change"):
+            proof = f"{proof} ({row['Proof %DV']} DV)" if proof else row["Proof %DV"]
+            approved = f"{approved} ({row['Approved %DV']} DV)" if approved else row["Approved %DV"]
+            problem += ". %DV differs"
+        display_rows.append({
             **row,
             "Item": item,
-            "Proof": _markdown_value(row, "Proof", common_unit),
-            "Approved": _markdown_value(row, "Approved", common_unit),
+            "Problem": problem,
+            "Proof": proof,
+            "Approved": approved,
         })
-    name, content = table_file(
-        "spec-differences", _MARKDOWN_FIELDS + optional_fields, markdown_rows, output_format,
-        once=("Revision", "Artwork File"),
-    )
+    fields = _WEEKLY_FIELDS if weekly else _MARKDOWN_FIELDS + optional_fields
+    once = ("Revision", "Artwork File")
+    if weekly and output_format == "markdown":
+        fields = tuple(field for field in fields if field != "Ingredient ID" and
+                       (not display_rows or any(row.get(field) for row in display_rows)))
+        once += ("Supplier", "Approved Spec ID")
+    name, content = table_file("spec-differences", fields, display_rows, output_format, once=once)
     if common_unit:
         unit_text = "percent" if common_unit == "%" else _markdown_cell(common_unit)
         content = f"Proof and approved values are in {unit_text}.\n\n".encode("utf-8") + content
+    if scope_sources and output_format == "markdown":
+        proof_file, approved_file, scope_file = (_markdown_cell(path.name) for path in scope_sources)
+        context = (
+            f"**Proofs** {proof_file} · **Approved specs** {approved_file} · **Review list** {scope_file}\n\n"
+            f"Supplement Label Check {_PACKAGE_VERSION}.\n\n"
+            "Use the SKU and artwork revision from the review list. "
+            "Compare amounts per serving, capsule counts, and supplied numeric %DV.\n\n"
+        )
+        content = context.encode("utf-8") + content
     return name, content

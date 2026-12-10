@@ -190,3 +190,174 @@ def test_compare_specs_rejects_unspecified_revision_when_register_has_two(tmp_pa
     error = capsys.readouterr().err
     assert "proof.csv, line 2, column 'revision'" in error
     assert "Add an Artwork Rev column" in error
+
+
+def test_weekly_scope_reports_due_pairs_and_supplied_daily_values(tmp_path, capsys):
+    scope = tmp_path / "due.csv"
+    scope.write_text(
+        "  sku  , ArtWork   Rev ,Supplier,Artwork File,Artwork Date\n\n"
+        "007,R03,Sample Pack,007_R03.pdf,2026-12-10\n"
+        "008,R01,Sample Pack,008_R01.pdf,12/10/2026\n",
+        encoding="utf-8-sig",
+    )
+    header = HEADER.replace("Net Contents (capsules)", "Bottle Count")
+    assert check_specs(
+        tmp_path,
+        "\ufeff" + header + ",Artwork Rev\n\n"
+        '007,CA,Calcium,"1,250.0",mg,100%,90,R03\n'
+        "007,FO,Folate,400,mcg DFE,260%,90,R03\n"
+        "008,FO,Folate,400,mcg DFE,100,60,R00\n",
+        "\ufeff" + header + ",Approved Spec ID\n"
+        "007,CA,Calcium,1000,mg,80,60,S-007\n"
+        "007,FO,Folate,400.0,mcg DFE,250,60,\n"
+        "008,FO,Folate,400,mcg DFE,100,60,S-008\n"
+        "009,FO,Folate,400,mcg DFE,100,60,S-009\n",
+        "--scope", str(scope),
+    ) == 1
+    assert capsys.readouterr().out.replace("\\", "/").splitlines() == [
+        "Differences found: 3. Expected proofs missing: 1. SKU and revision pairs affected: 2.",
+        f"See {(tmp_path / 'out' / 'spec-differences.csv').as_posix()}.",
+    ]
+    out = tmp_path / "out" / "spec-differences.csv"
+    assert list(out.parent.iterdir()) == [out]
+    assert out.read_bytes().startswith(b"\xef\xbb\xbf")
+    calcium, folate, count, missing = read_differences(tmp_path)
+    assert list(calcium) == [
+        "SKU", "Revision", "Supplier", "Artwork File", "Approved Spec ID",
+        "Ingredient ID", "Item", "Problem", "Proof", "Approved",
+    ]
+    assert (calcium["SKU"], calcium["Revision"], calcium["Artwork File"], calcium["Approved Spec ID"]) == (
+        "007", "R03", "007_R03.pdf", "S-007",
+    )
+    # 1,250 mg minus 1,000 mg is 250 mg. 100% minus 80% is 20 percentage points.
+    proof_amount, proof_dv = calcium["Proof"].split(" mg (")
+    approved_amount, approved_dv = calcium["Approved"].split(" mg (")
+    assert float(proof_amount) - float(approved_amount) == 250
+    assert int(proof_dv.split("%")[0]) - int(approved_dv.split("%")[0]) == 20
+    assert (folate["Ingredient ID"], folate["Problem"], folate["Proof"], folate["Approved"]) == (
+        "FO", "%DV differs", "260%", "250%",
+    )
+    assert (count["Problem"], count["Proof"], count["Approved"]) == ("Count differs", "90 capsules", "60 capsules")
+    assert (missing["SKU"], missing["Revision"], missing["Supplier"], missing["Approved Spec ID"]) == (
+        "008", "R01", "Sample Pack", "S-008",
+    )
+    assert missing["Problem"] == "Proof not received"
+
+
+def test_weekly_scope_matches_versioned_specs_and_writes_only_markdown(tmp_path):
+    scope = tmp_path / "week.csv"
+    scope.write_text("SKU,Revision\nA,R03\nA,R04\n", encoding="utf-8")
+    header = HEADER + ",Artwork Rev\n"
+    assert check_specs(
+        tmp_path,
+        header + "A,01,Iron,5,mg,30%,60,R03\n"
+        "A,01,Iron,5,mg,30,60,R04\n",
+        header + "A,01,Iron,5,mg,20,60,R03\n"
+        "A,01,Iron,5,mg,30.0%,60,R04\n",
+        "--scope", str(scope), "--format", "markdown",
+    ) == 1
+    out = tmp_path / "out" / "spec-differences.md"
+    assert list(out.parent.iterdir()) == [out]
+    report = out.read_text(encoding="utf-8")
+    assert all(name in report.split("|")[0] for name in ("proof.csv", "approved.csv", "week.csv"))
+    assert "Supplement Label Check " in report.split("|")[0]
+    assert "Proof and approved values are in percent." in report
+    assert "| Supplier |" not in report and "Match By" not in report
+    assert "01 Iron (%DV) | %DV differs | 30 | 20 |" in report
+    assert "R04" not in report
+
+
+@pytest.mark.parametrize(
+    ("scope_text", "column", "hint"),
+    [
+        ("SKU,Revision\n", "SKU", "Add at least one SKU and artwork revision."),
+        ("SKU,Revision\nA,R03\nA,R03\n", "Revision", "Keep the row at line 2."),
+        ("SKU,Revision\nA,\n", "Revision", "Fill in this field."),
+    ],
+)
+def test_weekly_scope_rejects_invalid_due_rows(tmp_path, capsys, scope_text, column, hint):
+    scope = tmp_path / "due.csv"
+    scope.write_text(scope_text, encoding="utf-8")
+    assert check_specs(
+        tmp_path,
+        HEADER + ",Artwork Rev\nA,01,Iron,5,mg,20,60,R03\n",
+        HEADER + "\nA,01,Iron,5,mg,20,60\n",
+        "--scope", str(scope),
+    ) == 2
+    message = capsys.readouterr().err
+    assert "due.csv, line " in message and f"column {column!r}" in message and hint in message
+    assert not (tmp_path / "out").exists()
+
+
+def test_weekly_scope_accepts_an_empty_proof_export(tmp_path, capsys):
+    scope = tmp_path / "due.csv"
+    scope.write_text("SKU,Revision\nA,R03\n", encoding="utf-8")
+    assert check_specs(
+        tmp_path,
+        HEADER + ",Artwork Rev\n",
+        HEADER + "\nA,01,Iron,5,mg,20,60\n",
+        "--scope", str(scope),
+    ) == 1
+    assert "Differences found: 0. Expected proofs missing: 1." in capsys.readouterr().out
+    assert read_differences(tmp_path) == [
+        {"SKU": "A", "Revision": "R03", "Item": "Artwork", "Problem": "Proof not received"},
+    ]
+
+
+def test_weekly_scope_reports_an_arrived_proof_without_approved_specs(tmp_path):
+    scope = tmp_path / "due.csv"
+    scope.write_text("SKU,Revision\nA,R03\n", encoding="utf-8")
+    assert check_specs(
+        tmp_path,
+        HEADER + ",Artwork Rev\nA,01,Iron,5,mg,20,60,R03\n",
+        HEADER + "\nB,01,Iron,5,mg,20,60\n",
+        "--scope", str(scope),
+    ) == 1
+    assert read_differences(tmp_path) == [
+        {"SKU": "A", "Revision": "R03", "Item": "Artwork", "Problem": "Approved specs missing"},
+    ]
+
+
+def test_weekly_scope_can_use_a_register_of_proofs_received(tmp_path, capsys):
+    scope = tmp_path / "due.csv"
+    scope.write_text("SKU,Artwork Rev\nA,R03\n", encoding="utf-8")
+    register = tmp_path / "received.csv"
+    register.write_text("SKU,Artwork Rev\nA,R03\n", encoding="utf-8")
+    assert check_specs(
+        tmp_path,
+        HEADER + "\nA,01,Iron,5.0,mg,20%,60\n",
+        HEADER + ",Artwork Rev\nA,01,Iron,5,mg,20,60,R03\nA,01,Iron,6,mg,25,60,R02\n",
+        "--scope", str(scope), "--artwork-register", str(register),
+    ) == 0
+    assert "Differences found: 0. Expected proofs missing: 0." in capsys.readouterr().out
+    assert read_differences(tmp_path) == []
+
+
+def test_weekly_scope_rejects_conflicting_approved_spec_ids(tmp_path, capsys):
+    scope = tmp_path / "due.csv"
+    scope.write_text("SKU,Artwork Rev\nA,R03\n", encoding="utf-8")
+    assert check_specs(
+        tmp_path,
+        HEADER + ",Artwork Rev\nA,01,Iron,5,mg,20,60,R03\n",
+        HEADER + ",Approved Spec ID\nA,01,Iron,5,mg,20,60,S-01\nA,02,Zinc,5,mg,20,60,S-02\n",
+        "--scope", str(scope),
+    ) == 2
+    assert "approved.csv, line 3, column 'Approved Spec ID'" in capsys.readouterr().err
+    assert not (tmp_path / "out").exists()
+
+
+def test_check_dv_adds_only_numeric_percentage_changes_without_scope(tmp_path):
+    assert check_specs(
+        tmp_path,
+        HEADER + ",Artwork Rev\nA,01,Iron,5,mg,260%,60,R03\n"
+        "A,02,Zinc,10,mg,100.0%,60,R03\n"
+        "A,03,Boron,3,mg,†,60,R03\n",
+        HEADER + '\nA,01,Iron,5,mg,250,60\n'
+        "A,02,Zinc,10,mg,100,60\n"
+        "A,03,Boron,3,mg,30,60\n",
+        "--check-dv",
+    ) == 1
+    rows = read_differences(tmp_path)
+    assert [(row["Ingredient ID"], row["Check"], row["Proof Value"], row["Approved Value"]) for row in rows] == [
+        ("01", "%DV", "260", "250"),
+    ]
