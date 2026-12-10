@@ -7,10 +7,11 @@ import re
 import sys
 from typing import Optional
 
-from . import batch, canada, us
+from . import batch, canada, specs, us
 from .reports import Report, markdown_report, pdf_report
 from .rules import evaluate
 from .serving_dose import DIVIDED_DAILY_NOTICE, EVIDENCE_LABELS, compare_serving_dose, evidence_heading
+from .table_output import table_file
 
 
 MARKETS = {
@@ -40,11 +41,7 @@ def _transcript_position(prefix: str) -> str:
     return f"line {len(lines)}, column {len(lines[-1]) + 1}"
 
 
-def check_label(market: str, path: Path, *, review_id: Optional[str] = None) -> Report:
-    market_name, scope, rules = MARKETS[market]
-    if review_id is not None and not _REVIEW_ID.fullmatch(review_id):
-        raise ValueError("--review-id must be 1 to 32 ASCII letters, digits, hyphens or underscores, "
-                         "starting with a letter or digit")
+def _read_transcript(path: Path) -> str:
     with path.open("rb") as file:
         data = file.read(MAX_LABEL_BYTES + 1)
     if len(data) > MAX_LABEL_BYTES:
@@ -63,11 +60,23 @@ def check_label(market: str, path: Path, *, review_id: Optional[str] = None) -> 
                               "Remove it and save the transcript as UTF-8 plain text.")
     if not text.strip():
         raise TranscriptError("label transcript is empty. Add the label text and save the file.")
+    return text
+
+
+def _check_text(market: str, text: str, review_id: Optional[str] = None) -> Report:
+    market_name, scope, rules = MARKETS[market]
     mismatch, divided_daily = compare_serving_dose(text, market)
     return Report(
         market_name, scope, evaluate(text, rules), review_id=review_id,
         serving_dose_mismatch=mismatch, serving_dose_divided_daily=divided_daily,
     )
+
+
+def check_label(market: str, path: Path, *, review_id: Optional[str] = None) -> Report:
+    if review_id is not None and not _REVIEW_ID.fullmatch(review_id):
+        raise ValueError("--review-id must be 1 to 32 ASCII letters, digits, hyphens or underscores, "
+                         "starting with a letter or digit")
+    return _check_text(market, _read_transcript(path), review_id)
 
 
 def _write_reports(report: Report, output_dir: Path) -> None:
@@ -102,24 +111,45 @@ def _batch_main(argv) -> int:
     )
     parser.add_argument("label_list", metavar="label-list.csv", type=Path,
                         help="UTF-8 CSV with market and label columns and optional sku and revision columns")
-    parser.add_argument("--output-dir", required=True, type=Path, help="directory for both new summaries")
+    parser.add_argument("--output-dir", required=True, type=Path, help="directory for new output files")
+    parser.add_argument("--corrections", action="store_true", help="write one table with a row per issue")
+    parser.add_argument("--format", choices=("csv", "markdown"), help="format for the corrections table (default: csv)")
     args = parser.parse_args(argv)
+    if args.format and not args.corrections:
+        parser.error("--format requires --corrections")
 
     rows = []
+    corrections = []
     try:
-        for row in batch.read_manifest(args.label_list, MARKETS):
+        for row in batch.read_manifest(args.label_list, MARKETS, corrections=args.corrections):
             if row.error:
+                if args.corrections:
+                    location = f"{args.label_list}, line {row.line}"
+                    raise ValueError(row.error if row.error.startswith("CSV ") else f"{location}, {row.error}")
                 rows.append(batch.summary_row(row))
                 continue
             try:
-                report = check_label(row.market, args.label_list.parent / row.label)
+                text = _read_transcript(args.label_list.parent / row.label)
+                report = _check_text(row.market, text)
             except (OSError, TranscriptError) as error:
                 detail = error.strerror if isinstance(error, OSError) else str(error)
-                rows.append(batch.summary_row(row, error=f"column 'label': {row.label!r}: {detail}"))
+                problem = f"column 'label': {row.label!r}: {detail}"
+                if args.corrections:
+                    hint = " Check the transcript path or file permissions." if isinstance(error, OSError) else ""
+                    raise ValueError(f"{args.label_list}, line {row.line}, {problem}{hint}") from error
+                rows.append(batch.summary_row(row, error=problem))
             else:
                 rows.append(batch.summary_row(row, report.findings, serving_dose_mismatch=report.serving_dose_mismatch))
+                if args.corrections:
+                    corrections.extend(batch.correction_rows(row, report.findings, report.serving_dose_mismatch, text))
         if not rows:
             raise ValueError(f"{args.label_list}: label list contains no labels")
+        if args.corrections:
+            output = table_file("corrections", batch.CORRECTION_FIELDS, corrections, args.format or "csv")
+            _write_outputs(args.output_dir, (output,))
+            print(f"Corrections found: {len(corrections)}. Labels checked: {len(rows)}.")
+            print(f"See {args.output_dir / output[0]}.")
+            return int(bool(corrections))
         _write_outputs(args.output_dir, batch.summary_files(rows))
     except FileExistsError as error:
         print(f"Error: output already exists at {error.filename}. Choose a different output directory.",
@@ -141,13 +171,42 @@ def _batch_main(argv) -> int:
     return 2 if row_errors else int(with_missing > 0 or with_ambiguity > 0)
 
 
+def _compare_specs_main(argv) -> int:
+    parser = argparse.ArgumentParser(
+        prog=f"{Path(sys.argv[0]).name} compare-specs",
+        description="Compare a proof CSV with approved ingredient amounts and capsule counts.",
+    )
+    parser.add_argument("proof", metavar="draft-facts.csv", type=Path)
+    parser.add_argument("approved", metavar="approved-specs.csv", type=Path)
+    parser.add_argument("--artwork-register", type=Path, help="CSV with SKU and artwork revision for the proof")
+    parser.add_argument("--output-dir", required=True, type=Path, help="directory for the new comparison table")
+    parser.add_argument("--format", choices=("csv", "markdown"), default="csv", help="table format (default: csv)")
+    args = parser.parse_args(argv)
+    try:
+        rows, affected = specs.compare_specs(args.proof, args.approved, args.artwork_register)
+        output = table_file("spec-differences", specs.SPEC_FIELDS, rows, args.format)
+        _write_outputs(args.output_dir, (output,))
+    except FileExistsError as error:
+        print(f"Error: output already exists at {error.filename}. Choose a different output directory.",
+              file=sys.stderr)
+        return 2
+    except (OSError, ValueError) as error:
+        print(f"Error: {error}", file=sys.stderr)
+        return 2
+    print(f"Differences found: {len(rows)}. SKU and revision pairs affected: {affected}.")
+    print(f"See {args.output_dir / output[0]}.")
+    return int(bool(rows))
+
+
 def main(argv=None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     if argv and argv[0] == "batch":
         return _batch_main(argv[1:])
+    if argv and argv[0] == "compare-specs":
+        return _compare_specs_main(argv[1:])
     parser = argparse.ArgumentParser(
         description="Check a UTF-8 supplement label transcript against selected official rules.",
-        epilog="Run %(prog)s batch --help to check multiple labels from a label list CSV.",
+        epilog="Use %(prog)s batch --help for label lists or %(prog)s compare-specs --help for approved specs.",
     )
     parser.add_argument("market", choices=MARKETS, help="ca for Canada or us for the United States")
     parser.add_argument("label", type=Path, help="UTF-8 plain text file (up to 1 MiB)")

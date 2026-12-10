@@ -1,0 +1,4 @@
+SKU,Artwork Rev,Supplier,Artwork File,Ingredient ID,Ingredient,Amount per Serving,Unit,%DV,Net Contents (capsules)
+DEMO-07,R03,Sample Supplier A,DEMO-07_R03.pdf,CA-01,Calcium,250,mg,19,90
+DEMO-07,R03,Sample Supplier A,DEMO-07_R03.pdf,FO-01,Folate,400,mcg DFE,100,90
+DEMO-12,R03,Sample Supplier B,DEMO-12_R03.pdf,B12-01,Vitamin B12,25,mcg,1042,60

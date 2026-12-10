@@ -123,6 +123,51 @@ Each row that fails validation or points to an unreadable transcript gets an err
 
 Batch exit status is `0` when all labels are checked and have no missing or ambiguous cues, `1` when findings need follow-up for either reason, and `2` on an input or output error. Status `0` also covers batches whose only findings are advisory serving size and directions conflicts. A failed row gives status `2` even when summaries were written.
 
+### Make a correction list
+
+Add `--corrections` to get one row per missing cue, ambiguous cue, or serving size and directions conflict. Include `SKU`, `Artwork Rev` (or `Revision`), `Supplier`, and `Artwork File` in the label list so the recipient can find the right proof.
+
+Run this fictional artwork list from the root of a clone.
+
+```sh
+supplement-label-check batch examples/artwork-list.csv --output-dir correction-report --corrections
+```
+
+```text
+Corrections found: 1. Labels checked: 1.
+See correction-report/corrections.csv.
+```
+
+The row for `DEMO-31`, revision `R03`, is open. It gives the transcript lines `6, 12` and quotes the two conflicting lines. A missing cue with no source line reads `No matching text` and still gives the label list row.
+
+Use `--format markdown` to write `corrections.md`. The command exits with `0` for an empty list, `1` when there are corrections, and `2` if an input or output fails. Fix any input errors and rerun to get the full list.
+
+## Compare a proof with approved specs
+
+Use two UTF-8 CSVs for the same run. Both need `SKU`, `Ingredient ID`, `Amount per Serving`, `Unit`, and `Net Contents (capsules)`. Include `Ingredient` for the ingredient name. Each SKU and revision can have several ingredients. Enter the capsule count once or repeat the same number on its ingredient rows.
+
+Put `Artwork Rev` in the proof, or pass `--artwork-register artwork-register.csv` with `SKU` and `Artwork Rev`. If the register lists more than one revision for a SKU, put the revision on the proof rows too. Including `Artwork Rev` in the approved table matches by revision. Without it, the same approved spec applies to every proof revision of that SKU. Add `Supplier`, `Artwork File`, and `Artwork Date` in the proof or register to carry them into the report. Dates are copied as text in the format you supplied.
+
+Headers ignore case and extra spaces. Blank rows are skipped. Write decimals with a point and quote grouped numbers such as `"1,250.5"`. The comparison uses exact decimal values and unit text, ignoring case and extra spaces in units. It makes no unit conversions and does not compare `%DV`. It reports blank proof values and ingredients missing from either input.
+
+Run these fictional examples from the root of a clone.
+
+```sh
+supplement-label-check compare-specs examples/spec-draft.csv examples/spec-approved.csv --output-dir spec-report
+```
+
+```text
+Differences found: 2. SKU and revision pairs affected: 1.
+See spec-report/spec-differences.csv.
+```
+
+| SKU | Revision | Check | Proof | Approved |
+| --- | --- | --- | --- | --- |
+| DEMO-07 | R03 | Calcium amount per serving | 250 mg | 200 mg |
+| DEMO-07 | R03 | Net contents | 90 capsules | 60 capsules |
+
+The full table gives the ingredient IDs, artwork details, match columns, and source CSV names and row numbers. Use `--format markdown` to write `spec-differences.md`. To keep leading zeros in Excel, import the ID columns as Text. The command exits with `0` for an empty comparison table, `1` for differences, and `2` for input or output errors.
+
 ## Compare the serving size with the directions
 
 The check flags different fixed counts of tablets or capsules in the declared serving and the directions for one dose. It reads English and French wording and skips ranges and unclear doses. When it recognizes a divided daily total, the single-label terminal output and reports explain why the comparison was skipped.

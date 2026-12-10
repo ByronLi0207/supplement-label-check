@@ -9,12 +9,16 @@ from pathlib import Path
 import re
 from typing import Collection, Iterator, Optional, TextIO
 
-from .rules import Finding, RULESET_REVISION
-from .serving_dose import EVIDENCE_LABELS, MISMATCH_ID, ServingDoseMismatch, evidence_heading
+from .rules import Finding, RULESET_REVISION, Span
+from .serving_dose import EVIDENCE_LABELS, MISMATCH_ID, MISMATCH_TITLE, ServingDoseMismatch, evidence_heading
 
 
 _INVALID_MANIFEST_CHARACTER = re.compile(r"[\x00\udc80-\udcff]")
 _FORMULA_PREFIXES = ("=", "+", "-", "@", "＝", "＋", "－", "＠")
+CORRECTION_FIELDS = (
+    "SKU", "Revision", "Supplier", "Artwork File", "Label", "List Row",
+    "Rule", "Problem", "Label Lines", "Label Text", "Status",
+)
 
 
 @dataclass(frozen=True)
@@ -25,6 +29,8 @@ class LabelRow:
     sku: str
     revision: str
     error: str
+    supplier: str = ""
+    artwork_file: str = ""
 
 
 def _manifest_lines(file: TextIO, manifest: Path) -> Iterator[str]:
@@ -75,12 +81,14 @@ def _row_error(columns: list[str], row: list[str], market: str, label: str, mark
     return ""
 
 
-def read_manifest(manifest: Path, markets: Collection[str]) -> Iterator[LabelRow]:
+def read_manifest(manifest: Path, markets: Collection[str], *, corrections: bool = False) -> Iterator[LabelRow]:
     # Locate invalid bytes on physical lines, including inside a quoted multiline field.
     with manifest.open(encoding="utf-8-sig", errors="surrogateescape", newline="") as file:
         records = _records(file, manifest)
         header_line, header = next(records, (1, []))
         columns = [name.strip().casefold() for name in header]
+        if corrections:
+            columns = [" ".join(name.split()) for name in columns]
         for index, name in enumerate(columns, start=1):
             if not name:
                 raise ValueError(f"{manifest}, line {header_line}, column {index}: empty header")
@@ -108,7 +116,51 @@ def read_manifest(manifest: Path, markets: Collection[str]) -> Iterator[LabelRow
                     f"CSV {manifest}, line {line}, columns 'revision' and 'version': conflicting values. "
                     "Use the same value in both columns or leave one empty."
                 )
-            yield LabelRow(line, market, label, values.get("sku", ""), draft, error)
+            supplier = artwork_file = ""
+            if corrections:
+                supplier = values.get("supplier", "")
+                artwork_file = values.get("artwork file", "")
+                artwork_rev = values.get("artwork rev", "")
+                if not error and artwork_rev.strip():
+                    if draft and draft != artwork_rev:
+                        column = "revision" if revision else "version"
+                        draft = ""
+                        error = (
+                            f"CSV {manifest}, line {line}, columns {column!r} and 'artwork rev': conflicting values. "
+                            "Use the same value in both columns or leave one empty."
+                        )
+                    else:
+                        draft = artwork_rev
+            yield LabelRow(line, market, label, values.get("sku", ""), draft, error, supplier, artwork_file)
+
+
+def correction_rows(
+    row: LabelRow, findings: tuple[Finding, ...], serving_dose_mismatch: Optional[ServingDoseMismatch],
+    transcript_text: str,
+) -> list[dict]:
+    """Return one open correction per missing cue, ambiguous cue or dose conflict."""
+    transcript_lines = transcript_text.splitlines()
+    issues: list[dict] = []
+
+    def add(rule: str, problem: str, ranges: tuple[Span, ...]) -> None:
+        locations = ", ".join(str(first) if first == last else f"{first}-{last}" for first, last in ranges)
+        excerpts = ["\n".join(transcript_lines[first - 1:last]) for first, last in ranges]
+        issues.append({
+            "SKU": row.sku, "Revision": row.revision, "Supplier": row.supplier,
+            "Artwork File": row.artwork_file, "Label": row.label, "List Row": row.line,
+            "Rule": rule, "Problem": problem, "Label Lines": locations,
+            "Label Text": "\n".join(excerpts) if excerpts else "No matching text", "Status": "Open",
+        })
+
+    for finding in findings:
+        if finding.status == "missing":
+            add(finding.rule.id, f"Missing text cue for {finding.rule.title}", finding.line_ranges)
+        elif finding.status == "review" and finding.line_ranges:
+            add(finding.rule.id, f"Ambiguous text cue for {finding.rule.title}", finding.line_ranges)
+    if serving_dose_mismatch:
+        ranges = tuple(sorted({item.lines for _, item in serving_dose_mismatch.entries()}))
+        add(MISMATCH_ID, MISMATCH_TITLE, ranges)
+    return issues
 
 
 def summary_row(
