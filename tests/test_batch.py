@@ -115,6 +115,54 @@ def test_batch_accepts_spreadsheet_spaces_and_empty_rows(tmp_path, csv_data, lin
     assert [(row["manifest_line"], row["label"]) for row in rows] == [(line, label.name)]
 
 
+@pytest.mark.parametrize(
+    "name,csv_name",
+    [("label.txt ", "label.txt "), (" label.txt", " label.txt"), (" =label.txt", "./ =label.txt")],
+)
+def test_batch_preserves_spaces_in_quoted_label_path(tmp_path, name, csv_name):
+    (tmp_path / name.strip()).write_bytes((EXAMPLES / "inputs" / "us-complete.txt").read_bytes())
+    (tmp_path / name).write_bytes((EXAMPLES / "inputs" / "us-gaps.txt").read_bytes())
+    manifest = tmp_path / "labels.csv"
+    manifest.write_text(f'market,label\nus,"{name}"\n', encoding="utf-8")
+
+    run = run_batch(tmp_path, manifest)
+
+    assert run.returncode == 1, run.stdout + run.stderr
+    output = tmp_path / "audit"
+    row = json.loads((output / "summary.json").read_text(encoding="utf-8"))["labels"][0]
+    assert row["label"] == name and row["missing"] == 4 and row["error"] == ""
+    with (output / "summary.csv").open(encoding="utf-8-sig", newline="") as stream:
+        assert next(csv.DictReader(stream))["label"] == csv_name
+
+
+def test_batch_rejects_conflicting_revision_aliases_and_uses_nonblank_alias(tmp_path):
+    (tmp_path / "label.txt").write_bytes((EXAMPLES / "inputs" / "us-complete.txt").read_bytes())
+    manifest = tmp_path / "aliases.csv"
+    manifest.write_text(
+        "market,label,sku,revision,version\n"
+        "us,label.txt,MAG-120,draft-04,draft-05\n"
+        'us,label.txt,MAG-120," ",draft-05\n'
+        'us,label.txt,MAG-120,draft-04," "\n'
+        "us,label.txt,MAG-120,draft-05,draft-05\n",
+        encoding="utf-8",
+    )
+
+    run = run_batch(tmp_path, manifest)
+
+    assert run.returncode == 2, run.stdout + run.stderr
+    assert "Labels checked: 3." in run.stdout and "Rows with errors: 1." in run.stdout
+    output = tmp_path / "audit"
+    rows = json.loads((output / "summary.json").read_text(encoding="utf-8"))["labels"]
+    assert [(row["manifest_line"], row["revision"], row["present"]) for row in rows] == [
+        (2, "", None), (3, "draft-05", 6), (4, "draft-04", 6), (5, "draft-05", 6),
+    ]
+    assert f"{manifest}, line 2, columns 'revision' and 'version'" in rows[0]["error"]
+    assert "leave one empty" in rows[0]["error"]
+    assert all(row["error"] == "" for row in rows[1:])
+    with (output / "summary.csv").open(encoding="utf-8-sig", newline="") as stream:
+        assert [row["error"] for row in csv.DictReader(stream)] == [row["error"] for row in rows]
+
+
 def test_ambiguous_cue_alone_returns_follow_up_status(tmp_path):
     manifest = tmp_path / "labels.csv"
     manifest.write_text(f'market,label\nus,"{EXAMPLES / "inputs" / "us-ambiguous.txt"}"\n', encoding="utf-8")

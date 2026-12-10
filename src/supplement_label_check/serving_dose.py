@@ -8,10 +8,12 @@ import unicodedata
 
 from .rules import Span
 from .transcript import SPACE_GROUPED_INTEGER, quantity_value
+from .us import serving_size_cue
 
 
 MISMATCH_ID = "SERVING-DOSE-MISMATCH"
 MISMATCH_TITLE = "Serving size and directions conflict"
+DIVIDED_DAILY_NOTICE = "Serving size and directions not compared. Directions give a divided daily total."
 EVIDENCE_LABELS = {"serving_size": "Serving size", "directions": "Directions"}
 
 _LINE_BREAK = re.compile(r"\r\n|[\r\n\u0085\u2028\u2029]")
@@ -92,7 +94,13 @@ _DOSE_PREFIX = re.compile(
 _CAUTION_START = r"(?:do[ \t]+not|never|don['’]t|ne(?:[ \t]+|['’])|sans[ \t]+d[ée]passer)\b"
 _DOSE_CLAUSE_END = re.compile(rf"[;!?]|\.(?![0-9])|[ \t]+/[ \t]+|\n(?=[ \t]*{_CAUTION_START})", _FLAGS)
 _CAUTION = re.compile(rf"\s*{_CAUTION_START}", _FLAGS)
-_TIMED_AMOUNT = rf"(?:[0-9]+|{_WORD_NUMBER})\s+(?:in|at|with|before|after|le|au|à)\b"
+_TIMED_AMOUNT = rf"(?:[0-9]+|{_WORD_NUMBER})(?:[ \t]+(?:{_TABLET}|{_CAPSULE}))?\s+(?:in|at|with|before|after|le|au|à)\b"
+_SCHEDULE_VERB = r"(?:(?:take|prendre|prenez)\s+)?"
+_DIVIDED_DAILY = re.compile(
+    rf"\b(?:daily|per day|par jour)\s*(?:\(\s*|;\s*{_SCHEDULE_VERB})"
+    rf"{_TIMED_AMOUNT}[^();.!?]*?(?:[,;]|\b(?:and|et)\b)\s*{_SCHEDULE_VERB}{_TIMED_AMOUNT}",
+    _FLAGS,
+)
 _NON_FIXED = re.compile(
     rf"(?:^\s*[-–—]\s*[0-9]|\b(?:or|ou)\s+(?:[0-9]|{_WORD_NUMBER}|more\b|less\b)|"
     rf"\b(?:in|en)\s+(?:[0-9]+|{_WORD_NUMBER})\s+(?:equal\s+)?(?:doses|prises)\b|"
@@ -160,11 +168,13 @@ def _serving_count(body: str, market: str) -> Optional[re.Match]:
     return None
 
 
-def _direction_count(body: str, market: str) -> Optional[re.Match]:
+def _direction_count(body: str, market: str) -> tuple[Optional[re.Match], bool]:
     prefix = _DOSE_PREFIX.match(body)
     count = _COUNT.match(body, prefix.end())
     if count:
         suffix = body[count.end():]
+        if _DIVIDED_DAILY.search(suffix):
+            return count, True
         clauses = _DOSE_CLAUSE_END.split(suffix)
         for index, clause in enumerate(clauses):
             if index:
@@ -174,16 +184,42 @@ def _direction_count(body: str, market: str) -> Optional[re.Match]:
                 if other and _same_amount(count, other, market):
                     clause = clause[other.end():]
             if _COUNT.search(clause) or _NON_FIXED.search(clause):
-                return None
-        return count
-    return None
+                return None, False
+        return count, False
+    return None, False
 
 
-def find_serving_dose_mismatch(text: str, market: str) -> Optional[ServingDoseMismatch]:
+def compare_serving_dose(text: str, market: str) -> tuple[Optional[ServingDoseMismatch], bool]:
     original = _LINE_BREAK.split(text)
     normalized = unicodedata.normalize("NFC", "\n".join(original)).replace("\u00a0", " ").replace("\u202f", " ")
+
+    def evidence(value: Fraction, form: str, start: int, end: int) -> CountEvidence:
+        first_line = normalized.count("\n", 0, start) + 1
+        last_line = normalized.count("\n", 0, end) + 1
+        return CountEvidence(value, form, (first_line, last_line), "\n".join(original[first_line - 1:last_line]))
+
     headings = list(_FIELD.finditer(normalized))
     fields: dict[str, CountEvidence] = {}
+    serving_span = None
+    divided_daily = False
+    if market == "us":
+        status, spans, amount = serving_size_cue(normalized)
+        if status == "review":
+            return None, False
+        if amount:
+            quantity, unit = amount
+            value = quantity_value(quantity.replace(",", ""))
+            if value is None:
+                return None, False
+            if re.fullmatch(_TABLET, unit, _FLAGS):
+                form = "tablet"
+            elif re.fullmatch(_CAPSULE, unit, _FLAGS):
+                form = "capsule"
+            else:
+                return None, False
+            serving_span = spans[0]
+            fields["serving_size"] = evidence(value, form, *serving_span)
+
     for index, heading in enumerate(headings):
         start = heading.end()
         end = headings[index + 1].start() if index + 1 < len(headings) else len(normalized)
@@ -192,21 +228,28 @@ def find_serving_dose_mismatch(text: str, market: str) -> Optional[ServingDoseMi
             end = boundary.start()
         body = normalized[start:end]
         field = heading.lastgroup
-        count = _serving_count(body, market) if field == "serving_size" else _direction_count(body, market)
+        if field == "serving_size":
+            if serving_span and serving_span[0] <= start < serving_span[1]:
+                continue
+            count = _serving_count(body, market)
+        else:
+            count, divided = _direction_count(body, market)
+            divided_daily |= divided
         value = _count_value(count, market) if count else None
         if value is None or value <= 0:
-            return None
+            return None, False
         form = "tablet" if count["tablet"] else "capsule"
         if field in fields:
             if fields[field].amount != (value, form):
-                return None
+                return None, False
             continue
-        first_line = normalized.count("\n", 0, heading.start()) + 1
-        last_line = normalized.count("\n", 0, start + count.end()) + 1
-        fields[field] = CountEvidence(value, form, (first_line, last_line), "\n".join(original[first_line - 1:last_line]))
+        fields[field] = evidence(value, form, heading.start(), start + count.end())
 
     serving = fields.get("serving_size")
     directions = fields.get("directions")
-    if serving and directions and serving.form == directions.form and serving.count != directions.count:
-        return ServingDoseMismatch(serving, directions)
-    return None
+    if serving and directions and serving.form == directions.form:
+        if divided_daily:
+            return None, True
+        if serving.count != directions.count:
+            return ServingDoseMismatch(serving, directions), False
+    return None, False

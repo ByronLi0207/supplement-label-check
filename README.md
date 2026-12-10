@@ -54,7 +54,7 @@ Run commands that use `examples/` from the root of a clone.
 | Task | Command | Guide |
 | --- | --- | --- |
 | Check a Canadian label | `supplement-label-check ca examples/inputs/ca-gaps.txt --output-dir demo/ca-gaps` | [Canadian label](docs/guide.md#check-a-canadian-label) |
-| Check a bilingual Canadian label | `python examples/bilingual_label.py demo/ca-bilingual/label.txt`<br>`supplement-label-check ca demo/ca-bilingual/label.txt --output-dir demo/ca-bilingual` | [Bilingual example](docs/guide.md#bilingual-canadian-walkthrough) |
+| Check a bilingual Canadian label | `supplement-label-check ca examples/inputs/ca-bilingual.txt --output-dir demo/ca-bilingual` | [Bilingual example](docs/guide.md#bilingual-canadian-walkthrough) |
 | Check an unclear US serving size | `supplement-label-check us examples/inputs/us-ambiguous.txt --output-dir demo/us-ambiguous` | [Ambiguous serving size](docs/guide.md#ambiguous-us-serving-size) |
 | Create a sample CSV and check its labels (uses `label.txt` above) | `printf '%s\n' 'market,label,sku,revision' 'us,label.txt,MAG-120,draft-04' > labels.csv`<br>`supplement-label-check batch labels.csv --output-dir batch-report` | [Batch checks](docs/guide.md#check-a-list-of-labels) |
 | Show a serving size and directions conflict | `supplement-label-check us examples/inputs/us-serving-dose-mismatch.txt --output-dir dose-report --details` | [Serving size and directions](docs/guide.md#compare-the-serving-size-with-the-directions) |
@@ -77,7 +77,7 @@ Run commands that use `examples/` from the root of a clone.
 
 ## Tests
 
-Follow the [test setup](docs/guide.md#test-and-verify), then run `python -m pytest -q`.
+See [Test and verify](docs/guide.md#test-and-verify).
 
 ## Sources and license
 

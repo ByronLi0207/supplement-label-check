@@ -2,7 +2,6 @@ from io import BytesIO
 from importlib.metadata import version
 from pathlib import Path
 import re
-import runpy
 import subprocess
 import sys
 
@@ -15,7 +14,7 @@ from supplement_label_check.rules import Finding, Rule, Source
 
 
 ROOT = Path(__file__).resolve().parents[1]
-BILINGUAL_EXAMPLE = ROOT / "examples" / "bilingual_label.py"
+BILINGUAL_EXAMPLE = ROOT / "examples" / "inputs" / "ca-bilingual.txt"
 
 
 def run_cli(market, label, output, *options):
@@ -324,8 +323,8 @@ def test_report_prioritizes_applicability_and_groups_other_manual_checks(
 @pytest.mark.parametrize("space", ["", "\u00a0", "\u202f"])
 def test_cli_keeps_wrapped_bilingual_cues_with_their_panel_markers(tmp_path, space):
     label = tmp_path / "label.txt"
-    transcript = runpy.run_path(str(BILINGUAL_EXAMPLE))["transcript"]
-    label.write_text(transcript(space), encoding="utf-8")
+    transcript = BILINGUAL_EXAMPLE.read_text(encoding="utf-8")
+    label.write_text(transcript.replace("\u202f", space), encoding="utf-8")
     output = tmp_path / "output"
 
     run = run_cli("ca", label, output)
@@ -339,21 +338,18 @@ def test_cli_keeps_wrapped_bilingual_cues_with_their_panel_markers(tmp_path, spa
 
 
 def test_bilingual_walkthrough_reports_evidence_and_preserves_the_transcript(tmp_path):
-    label = tmp_path / "label.txt"
-    generator = [sys.executable, str(BILINGUAL_EXAMPLE), str(label)]
-    subprocess.run(generator, check=True)
+    original = BILINGUAL_EXAMPLE.read_bytes()
+    assert original.count("\u202f:".encode("utf-8")) == 2
     output = tmp_path / "output"
 
-    run = run_cli("ca", label, output)
+    run = run_cli("ca", BILINGUAL_EXAMPLE, output)
 
     assert run.returncode == 0, run.stderr
     markdown = (output / "report.md").read_text(encoding="utf-8")
     pdf_text = "\n".join(page.extract_text() for page in PdfReader(output / "report.pdf").pages)
     for evidence in ("First cue match at lines 5-7", "First cue match at lines 9-11"):
         assert evidence in markdown and evidence in pdf_text
-    original = label.read_bytes()
-    assert subprocess.run(generator, capture_output=True).returncode == 2
-    assert label.read_bytes() == original
+    assert BILINGUAL_EXAMPLE.read_bytes() == original
 
 
 @pytest.mark.parametrize(

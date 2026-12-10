@@ -6,6 +6,7 @@ from importlib.resources import files
 from io import BytesIO
 import re
 from typing import Optional
+from unicodedata import normalize
 from xml.sax.saxutils import escape, quoteattr
 
 from reportlab.lib import colors
@@ -17,7 +18,7 @@ from reportlab.pdfgen import canvas
 from reportlab.platypus import KeepTogether, Paragraph, SimpleDocTemplate
 
 from .rules import RULESET_REVISION, Finding
-from .serving_dose import EVIDENCE_LABELS, MISMATCH_TITLE, ServingDoseMismatch, evidence_heading
+from .serving_dose import DIVIDED_DAILY_NOTICE, EVIDENCE_LABELS, MISMATCH_TITLE, ServingDoseMismatch, evidence_heading
 
 
 DISCLAIMER = (
@@ -49,6 +50,7 @@ class Report:
     findings: tuple[Finding, ...]
     review_id: Optional[str] = None
     serving_dose_mismatch: Optional[ServingDoseMismatch] = None
+    serving_dose_divided_daily: bool = False
 
     def summary(self) -> tuple[str, ...]:
         return tuple(
@@ -127,6 +129,8 @@ def markdown_report(report: Report) -> str:
             lines.extend((evidence_heading(EVIDENCE_LABELS[field], evidence.lines), ""))
             lines.extend(f"    {line}" for line in evidence.text.split("\n"))
             lines.append("")
+    if report.serving_dose_divided_daily:
+        lines.extend((DIVIDED_DAILY_NOTICE, ""))
     lines.extend((
         "## Result guide", "",
         *(f"- **{label}**. {guide}" for label, guide in STATUS.values()), "",
@@ -189,7 +193,7 @@ def _pdf_link(finding: Finding, color: str) -> str:
 
 
 def _pdf_quote(text: str) -> str:
-    quote = escape(text).replace("\n", "<br/>")
+    quote = escape(normalize("NFC", text)).replace("\n", "<br/>")
     if _PDF_FRACTION.search(quote):
         if _PDF_FRACTION_FONT not in pdfmetrics.getRegisteredFontNames():
             with files(__package__).joinpath("fractions.ttf").open("rb") as font:
@@ -239,6 +243,8 @@ def pdf_report(report: Report) -> bytes:
             location = evidence_heading(EVIDENCE_LABELS[field], evidence.lines)
             quote = _pdf_quote(evidence.text)
             story.append(Paragraph(f"<b>{location}</b><br/>{quote}", body))
+    if report.serving_dose_divided_daily:
+        story.append(Paragraph(DIVIDED_DAILY_NOTICE, body))
     story.append(Paragraph(f"<b>Result guide.</b> {guide}", index_style))
     applicability = _manual_checks(report, priority=True)
     if applicability:

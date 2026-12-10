@@ -3,7 +3,7 @@
 import re
 from typing import Iterator, Optional
 
-from .rules import Rule, Source
+from .rules import Rule, Source, Span
 from .transcript import FRONT_PANEL, OTHER_PANELS, is_positive_quantity, measurements_conflict, quantity_value
 
 
@@ -417,7 +417,7 @@ def _facts_matches(text: str, cue: re.Pattern) -> Iterator[tuple[re.Match, tuple
             yield match, (start + match.start(), start + match.end())
 
 
-def _match_serving_size(text: str) -> tuple[str, tuple[tuple[int, int], ...]]:
+def serving_size_cue(text: str) -> tuple[str, tuple[Span, ...], Optional[tuple[str, str]]]:
     previous_rows = {}
     for match, span in _facts_matches(text, _SERVING_SIZE):
         quantity, unit = match["quantity"], match["serving_unit"]
@@ -426,7 +426,7 @@ def _match_serving_size(text: str) -> tuple[str, tuple[tuple[int, int], ...]]:
         if secondary is not None:
             secondary_unit = match["secondary_unit"]
             if _serving_amounts_conflict(quantity, unit, secondary, secondary_unit):
-                return "review", (span,)
+                return "review", (span,), None
             amounts.append((secondary, secondary_unit))
         for previous, previous_span in previous_rows.values():
             comparisons = [
@@ -435,13 +435,19 @@ def _match_serving_size(text: str) -> tuple[str, tuple[tuple[int, int], ...]]:
                 for amount, amount_unit in amounts
             ]
             if True in comparisons or False not in comparisons:
-                return "review", (previous_span, span)
+                return "review", (previous_span, span), None
         # Identical units agree exactly, so retain one row per set of spellings.
         key = tuple("".join(amount_unit.casefold().split()).rstrip(".") for _, amount_unit in amounts)
         previous_rows.setdefault(key, (amounts, span))
     if previous_rows:
-        return "present", (next(iter(previous_rows.values()))[1],)
-    return "missing", ()
+        amounts, span = next(iter(previous_rows.values()))
+        return "present", (span,), amounts[0]
+    return "missing", (), None
+
+
+def _match_serving_size(text: str) -> tuple[str, tuple[Span, ...]]:
+    status, spans, _ = serving_size_cue(text)
+    return status, spans
 
 
 def _match_amount_heading(text: str) -> tuple[str, tuple[tuple[int, int], ...]]:

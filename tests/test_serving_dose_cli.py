@@ -65,6 +65,20 @@ def test_pdf_first_page_preserves_fraction_in_dose_evidence(tmp_path, quantity):
     assert directions in first_page
 
 
+def test_pdf_first_page_composes_french_accents_in_dose_evidence(tmp_path):
+    directions = "Posologie : Adultes : Prendre 1 comprime\u0301 avec un repas."
+    (tmp_path / "accent.txt").write_text(f"Portion : 2 comprimés\n{directions}\n", encoding="utf-8")
+
+    run = run_cli(tmp_path, "ca", "accent.txt", "--output-dir", "report", "--details")
+
+    assert run.returncode == 0, run.stderr
+    output = tmp_path / "report"
+    markdown = (output / "report.md").read_text(encoding="utf-8")
+    first_page = PdfReader(output / "report.pdf").pages[0].extract_text()
+    assert directions in run.stdout and directions in markdown
+    assert "Posologie : Adultes : Prendre 1 comprimé avec un repas." in first_page
+
+
 @pytest.mark.parametrize("invalid_label", [False, True])
 def test_batch_exports_conflict_from_spreadsheet_csv(tmp_path, invalid_label):
     example_text = EXAMPLE.read_text(encoding="utf-8").replace("\n", "\r\n")

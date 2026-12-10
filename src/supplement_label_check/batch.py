@@ -95,11 +95,20 @@ def read_manifest(manifest: Path, markets: Collection[str]) -> Iterator[LabelRow
         for line, row in records:
             values = dict(zip(columns, row))
             market = values.get("market", "").strip().casefold()
-            label = values.get("label", "").strip()
-            yield LabelRow(
-                line, market, label, values.get("sku", ""), values.get("revision") or values.get("version", ""),
-                _row_error(columns, row, market, label, markets),
-            )
+            label = values.get("label", "")
+            revision = values.get("revision", "")
+            version = values.get("version", "")
+            revision = revision if revision.strip() else ""
+            version = version if version.strip() else ""
+            draft = revision or version
+            error = _row_error(columns, row, market, label, markets)
+            if not error and revision and version and revision != version:
+                draft = ""
+                error = (
+                    f"CSV {manifest}, line {line}, columns 'revision' and 'version': conflicting values. "
+                    "Use the same value in both columns or leave one empty."
+                )
+            yield LabelRow(line, market, label, values.get("sku", ""), draft, error)
 
 
 def summary_row(
@@ -152,7 +161,7 @@ def summary_files(rows: list[dict]) -> tuple[tuple[str, bytes], ...]:
     for row in rows:
         csv_row = {"ruleset_revision": RULESET_REVISION, **row}
         # An explicit relative path prevents spreadsheet programs reading a filename as a formula.
-        if row["label"].startswith(_FORMULA_PREFIXES):
+        if row["label"].lstrip().startswith(_FORMULA_PREFIXES):
             csv_row["label"] = "./" + row["label"]
         # Keep text that looks like a formula literal when a spreadsheet opens the CSV.
         for key in ("market", "sku", "revision"):

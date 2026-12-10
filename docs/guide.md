@@ -80,11 +80,10 @@ supplement-label-check us label.txt --output-dir review-report --review-id draft
 
 ### Bilingual Canadian walkthrough
 
-Generate a fictional transcript with English-first and French-first headings, both heading separators and wrapped declarations. Open `demo/ca-bilingual/label.txt` alongside the reports to follow the ingredient evidence at lines 5–7 and the directions evidence at lines 9–11. [Transcript generator](../examples/bilingual_label.py), [Expected Markdown report](../examples/reports/ca-bilingual.md), [Expected PDF report](../examples/reports/ca-bilingual.pdf).
+The fictional transcript uses English-first and French-first headings, both heading separators and wrapped declarations. Follow the ingredient evidence at lines 5–7 and the directions evidence at lines 9–11. [Transcript](../examples/inputs/ca-bilingual.txt), [Expected Markdown report](../examples/reports/ca-bilingual.md), [Expected PDF report](../examples/reports/ca-bilingual.pdf).
 
 ```sh
-python examples/bilingual_label.py demo/ca-bilingual/label.txt
-supplement-label-check ca demo/ca-bilingual/label.txt --output-dir demo/ca-bilingual
+supplement-label-check ca examples/inputs/ca-bilingual.txt --output-dir demo/ca-bilingual
 ```
 
 ### Ambiguous US serving size
@@ -97,7 +96,7 @@ supplement-label-check us examples/inputs/us-ambiguous.txt --output-dir demo/us-
 
 ## Check a list of labels
 
-List label transcripts in a UTF-8 CSV with `market` (`us` or `ca`) and `label` columns. Relative label paths start from the CSV's directory. Use optional `sku` and `revision` columns to identify each draft. A `version` column can also supply the revision.
+List label transcripts in a UTF-8 CSV with `market` (`us` or `ca`) and `label` columns. Relative label paths start from the CSV's directory. Quote paths with leading spaces to preserve them. Use optional `sku` and `revision` columns to identify each draft. A `version` column can also supply the revision. If both `revision` and `version` contain values, they must match. A field containing only whitespace counts as empty.
 
 Headers are case-insensitive. Blank rows are ignored. Quote fields containing commas. If you include extra columns, keep each row the same width as the header and leave unused cells empty.
 
@@ -126,7 +125,7 @@ Batch exit status is `0` when all labels are checked and have no missing or ambi
 
 ## Compare the serving size with the directions
 
-The check flags different fixed counts of tablets or capsules in the declared serving and the directions for one dose. It reads English and French wording and skips ranges and unclear doses.
+The check flags different fixed counts of tablets or capsules in the declared serving and the directions for one dose. It reads English and French wording and skips ranges and unclear doses. When it recognizes a divided daily total, the single-label terminal output and reports explain why the comparison was skipped.
 
 Run this synthetic example from the root of a cloned repository.
 
@@ -153,7 +152,7 @@ All examples are fictional. The two cue-complete fixtures contain the cues check
 | --- | ---: | ---: | ---: | --- | --- |
 | Canada, cue-complete | 9 | 0 | 13 | [Text](../examples/inputs/ca-complete.txt) | [Markdown](../examples/reports/ca-complete.md) · [PDF](../examples/reports/ca-complete.pdf) |
 | Canada, with gaps | 0 | 9 | 13 | [Text](../examples/inputs/ca-gaps.txt) | [Markdown](../examples/reports/ca-gaps.md) · [PDF](../examples/reports/ca-gaps.pdf) |
-| Canada, bilingual walkthrough | 3 | 6 | 13 | [Transcript generator](../examples/bilingual_label.py) | [Markdown](../examples/reports/ca-bilingual.md) · [PDF](../examples/reports/ca-bilingual.pdf) |
+| Canada, bilingual walkthrough | 3 | 6 | 13 | [Text](../examples/inputs/ca-bilingual.txt) | [Markdown](../examples/reports/ca-bilingual.md) · [PDF](../examples/reports/ca-bilingual.pdf) |
 | United States, cue-complete | 6 | 0 | 11 | [Text](../examples/inputs/us-complete.txt) | [Markdown](../examples/reports/us-complete.md) · [PDF](../examples/reports/us-complete.pdf) |
 | United States, with gaps | 2 | 4 | 11 | [Text](../examples/inputs/us-gaps.txt) | [Markdown](../examples/reports/us-gaps.md) · [PDF](../examples/reports/us-gaps.pdf) |
 | United States, ambiguous serving size | 5 | 0 | 12 | [Text](../examples/inputs/us-ambiguous.txt) | [Markdown](../examples/reports/us-ambiguous.md) · [PDF](../examples/reports/us-ambiguous.pdf) |

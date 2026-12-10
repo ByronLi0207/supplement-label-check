@@ -10,7 +10,7 @@ from typing import Optional
 from . import batch, canada, us
 from .reports import Report, markdown_report, pdf_report
 from .rules import evaluate
-from .serving_dose import EVIDENCE_LABELS, evidence_heading, find_serving_dose_mismatch
+from .serving_dose import DIVIDED_DAILY_NOTICE, EVIDENCE_LABELS, compare_serving_dose, evidence_heading
 
 
 MARKETS = {
@@ -63,9 +63,10 @@ def check_label(market: str, path: Path, *, review_id: Optional[str] = None) -> 
                               "Remove it and save the transcript as UTF-8 plain text.")
     if not text.strip():
         raise TranscriptError("label transcript is empty. Add the label text and save the file.")
+    mismatch, divided_daily = compare_serving_dose(text, market)
     return Report(
         market_name, scope, evaluate(text, rules), review_id=review_id,
-        serving_dose_mismatch=find_serving_dose_mismatch(text, market),
+        serving_dose_mismatch=mismatch, serving_dose_divided_daily=divided_daily,
     )
 
 
@@ -172,6 +173,8 @@ def main(argv=None) -> int:
     ambiguous = [finding for finding in report.findings if finding.status == "review" and finding.line_ranges]
     mismatch = report.serving_dose_mismatch
     dose_summary = " Serving size and directions conflicts: 1." if mismatch else ""
+    if report.serving_dose_divided_daily:
+        dose_summary = f" {DIVIDED_DAILY_NOTICE}"
     print(f"Checks with no matching text: {len(missing)}. Checks with ambiguous matches: {len(ambiguous)}.{dose_summary}")
     print(f"See {args.output_dir / 'report.md'} or {args.output_dir / 'report.pdf'} for findings and manual checks.")
     if args.details and mismatch:
