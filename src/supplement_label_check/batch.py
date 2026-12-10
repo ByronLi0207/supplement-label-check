@@ -16,8 +16,8 @@ from .serving_dose import EVIDENCE_LABELS, MISMATCH_ID, MISMATCH_TITLE, ServingD
 _INVALID_MANIFEST_CHARACTER = re.compile(r"[\x00\udc80-\udcff]")
 _FORMULA_PREFIXES = ("=", "+", "-", "@", "＝", "＋", "－", "＠")
 CORRECTION_FIELDS = (
-    "SKU", "Revision", "Supplier", "Artwork File", "Label", "List Row",
-    "Rule", "Problem", "Label Lines", "Label Text", "Status",
+    "SKU", "Revision", "Supplier", "Artwork File", "Label",
+    "Rule", "Problem", "Label Lines", "Label Text",
 )
 
 
@@ -138,7 +138,7 @@ def correction_rows(
     row: LabelRow, findings: tuple[Finding, ...], serving_dose_mismatch: Optional[ServingDoseMismatch],
     transcript_text: str,
 ) -> list[dict]:
-    """Return one open correction per missing cue, ambiguous cue or dose conflict."""
+    """Return one correction per missing cue, ambiguous cue or dose conflict."""
     transcript_lines = transcript_text.splitlines()
     issues: list[dict] = []
 
@@ -147,9 +147,9 @@ def correction_rows(
         excerpts = ["\n".join(transcript_lines[first - 1:last]) for first, last in ranges]
         issues.append({
             "SKU": row.sku, "Revision": row.revision, "Supplier": row.supplier,
-            "Artwork File": row.artwork_file, "Label": row.label, "List Row": row.line,
+            "Artwork File": row.artwork_file, "Label": row.label,
             "Rule": rule, "Problem": problem, "Label Lines": locations,
-            "Label Text": "\n".join(excerpts) if excerpts else "No matching text", "Status": "Open",
+            "Label Text": "\n".join(excerpts) if excerpts else "No matching text",
         })
 
     for finding in findings:
@@ -161,6 +161,17 @@ def correction_rows(
         ranges = tuple(sorted({item.lines for _, item in serving_dose_mismatch.entries()}))
         add(MISMATCH_ID, MISMATCH_TITLE, ranges)
     return issues
+
+
+def correction_markdown_fields(rows: list[dict]) -> tuple[str, ...]:
+    """Keep the transcript path visible when the artwork file is missing."""
+    fields = ("SKU", "Revision", "Artwork File")
+    if any(not row["Artwork File"].strip() for row in rows):
+        fields += ("Label",)
+    fields += ("Problem", "Label Lines", "Label Text")
+    if rows:
+        fields = tuple(field for field in fields if any(row[field].strip() for row in rows))
+    return fields
 
 
 def summary_row(

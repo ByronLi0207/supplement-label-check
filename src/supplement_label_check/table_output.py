@@ -23,16 +23,37 @@ def _markdown_cell(value) -> str:
     return escape(text, quote=False).translate(_MARKDOWN_PUNCTUATION).replace("\n", "<br>")
 
 
-def table_file(stem: str, fields: tuple[str, ...], rows: list[dict], output_format: str) -> tuple[str, bytes]:
+def _has_value(value) -> bool:
+    return value is not None and bool(str(value).strip())
+
+
+def table_file(
+    stem: str, fields: tuple[str, ...], rows: list[dict], output_format: str,
+    *, once: tuple[str, ...] = (),
+) -> tuple[str, bytes]:
     if output_format == "markdown":
-        lines = [
+        context = {}
+        if len(rows) > 1:
+            for field in once:
+                value = rows[0].get(field)
+                if field in fields and _has_value(value) and all(row.get(field) == value for row in rows):
+                    context[field] = value
+        fields = tuple(field for field in fields if field not in context)
+        lines = []
+        if context:
+            lines.extend([" · ".join(f"**{field}** {_markdown_cell(value)}" for field, value in context.items()), ""])
+        lines.extend([
             "| " + " | ".join(fields) + " |",
             "| " + " | ".join("---" for _ in fields) + " |",
-        ]
+        ])
         for row in rows:
             lines.append("| " + " | ".join(_markdown_cell(row.get(field, "")) for field in fields) + " |")
         return f"{stem}.md", ("\n".join(lines) + "\n").encode("utf-8")
 
+    if rows:
+        fields = tuple(
+            field for field in fields if any(_has_value(row.get(field)) for row in rows)
+        )
     csv_file = StringIO(newline="")
     writer = csv.writer(csv_file)
     writer.writerow(fields)

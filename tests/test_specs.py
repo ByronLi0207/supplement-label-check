@@ -42,9 +42,9 @@ def test_compare_specs_reads_supplier_exports(tmp_path, capsys):
         "--artwork-register", str(register),
     )
     assert result == 1
-    assert capsys.readouterr().out.splitlines() == [
+    assert capsys.readouterr().out.replace("\\", "/").splitlines() == [
         "Differences found: 4. SKU and revision pairs affected: 2.",
-        f"See {tmp_path / 'out' / 'spec-differences.csv'}.",
+        f"See {(tmp_path / 'out' / 'spec-differences.csv').as_posix()}.",
     ]
     assert list((tmp_path / "out").iterdir()) == [tmp_path / "out" / "spec-differences.csv"]
     assert (tmp_path / "out" / "spec-differences.csv").read_bytes().startswith(b"\xef\xbb\xbf")
@@ -89,6 +89,26 @@ def test_compare_specs_matches_approved_revision_and_reports_unmatched_ingredien
     assert rows[0]["Match By"] == "SKU, revision and ingredient ID"
     assert rows[0]["Proof Unit"] == "mcg DFE"
     assert rows[2]["Proof Row"] == ""
+    assert "%DV Change" not in rows[0]
+
+
+def test_compare_specs_shows_daily_value_changes_on_existing_findings(tmp_path):
+    assert check_specs(
+        tmp_path,
+        "\ufeff" + HEADER + ",Artwork Rev\nA,01,Iron,5,mg,260%,60,R03\n"
+        "A,02,Zinc,10,mg,80,60,R03\n"
+        "A,03,Folate,400,mcg DFE,100.0%,60,R03\n"
+        "A,04,Boron,3,mg,†,60,R03\n",
+        "\ufeff" + HEADER + "\nA,01,Iron,5,mg,250,60\n"
+        "A,02,Zinc,12,mg,100 %,60\n"
+        "A,03,Folate,350,mcg DFE,100,60\n"
+        "A,04,Boron,2,mg,30,60\n",
+    ) == 1
+    assert [(row["Ingredient ID"], row["Problem"], row["%DV Change"]) for row in read_differences(tmp_path)] == [
+        ("02", "Amount differs", "80% to 100%"),
+        ("03", "Amount differs", ""),
+        ("04", "Amount differs", ""),
+    ]
 
 
 def test_compare_specs_writes_header_for_clean_run(tmp_path, capsys):
@@ -129,8 +149,11 @@ def test_compare_specs_writes_only_markdown_and_escapes_text(tmp_path):
     out = tmp_path / "out"
     assert list(out.iterdir()) == [out / "spec-differences.md"]
     markdown = (out / "spec-differences.md").read_text(encoding="utf-8")
+    assert "Proof and approved values are in mg.\n\n" in markdown
+    assert "| SKU | Revision | Artwork File | Item | Problem | Proof | Approved |" in markdown
+    assert "Match By" not in markdown
     assert "Vitamin &#124; &lt;B&gt;" in markdown
-    assert "Proof amount is blank" in markdown
+    assert "| Proof amount is blank |  | 5 |" in markdown
 
 
 @pytest.mark.parametrize(

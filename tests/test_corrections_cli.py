@@ -9,7 +9,7 @@ from supplement_label_check.cli import main
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples" / "inputs"
 
 
-def test_batch_corrections_writes_one_csv_with_open_issues(tmp_path, capsys):
+def test_batch_corrections_writes_one_csv_with_artwork_and_source_text(tmp_path, capsys):
     label = tmp_path / "proof.txt"
     label.write_bytes((EXAMPLES / "us-serving-dose-mismatch.txt").read_bytes())
     label_list = tmp_path / "labels.csv"
@@ -25,26 +25,33 @@ def test_batch_corrections_writes_one_csv_with_open_issues(tmp_path, capsys):
         "Corrections found: 1. Labels checked: 1.", f"See {out / 'corrections.csv'}.",
     ]
     with (out / "corrections.csv").open(encoding="utf-8-sig", newline="") as file:
-        rows = list(csv.DictReader(file))
-    assert len(rows) == 1
-    row = rows[0]
-    assert (row["SKU"], row["Revision"], row["Artwork File"], row["Supplier"], row["Status"]) == (
-        "0007", "R03", "0007_R03.pdf", "'=1+1", "Open",
-    )
-    assert row["Rule"] == "SERVING-DOSE-MISMATCH"
-    assert row["List Row"] == "2"
-    assert "Serving Size" in row["Label Text"]
-    assert "Directions:" in row["Label Text"]
+        [row] = list(csv.DictReader(file))
+    assert row == {
+        "SKU": "0007", "Revision": "R03", "Supplier": "'=1+1",
+        "Artwork File": "0007_R03.pdf", "Label": "proof.txt",
+        "Rule": "SERVING-DOSE-MISMATCH", "Problem": "Serving size and directions conflict",
+        "Label Lines": "6, 12",
+        "Label Text": "Serving Size 2 Capsules\nDirections: Adults take 3 capsules with a meal.",
+    }
 
 
 def test_batch_corrections_writes_markdown(tmp_path, capsys):
     label_list = tmp_path / "labels.csv"
-    label_list.write_text(f"market,label,sku\nus,{EXAMPLES / 'us-gaps.txt'},MAG-01\n", encoding="utf-8")
+    transcript = EXAMPLES / "us-serving-dose-mismatch.txt"
+    label_list.write_text(
+        f"market,label,SKU,Artwork Rev,Supplier,Artwork File\nus,{transcript},MAG-01,R03,Supplier A,proof.pdf\n",
+        encoding="utf-8",
+    )
     out = tmp_path / "out"
     assert main(["batch", str(label_list), "--output-dir", str(out), "--corrections", "--format", "markdown"]) == 1
     assert list(out.iterdir()) == [out / "corrections.md"]
-    assert "US-IDENTITY" in (out / "corrections.md").read_text(encoding="utf-8")
-    assert "Corrections found: 4." in capsys.readouterr().out
+    first, _, row = (out / "corrections.md").read_text(encoding="utf-8").splitlines()
+    assert first == "| SKU | Revision | Artwork File | Problem | Label Lines | Label Text |"
+    assert row == (
+        "| MAG-01 | R03 | proof.pdf | Serving size and directions conflict | 6, 12 | "
+        "Serving Size 2 Capsules<br>Directions: Adults take 3 capsules with a meal. |"
+    )
+    assert "Corrections found: 1." in capsys.readouterr().out
 
 
 def test_batch_corrections_writes_header_for_clean_list(tmp_path, capsys):
@@ -54,9 +61,30 @@ def test_batch_corrections_writes_header_for_clean_list(tmp_path, capsys):
     assert main(["batch", str(label_list), "--output-dir", str(out), "--corrections"]) == 0
     with (out / "corrections.csv").open(encoding="utf-8-sig", newline="") as file:
         reader = csv.DictReader(file)
-        assert reader.fieldnames[-1] == "Status"
+        assert reader.fieldnames[-1] == "Label Text"
         assert list(reader) == []
     assert "Corrections found: 0. Labels checked: 1." in capsys.readouterr().out
+
+
+def test_batch_corrections_omits_empty_columns_but_keeps_transcript_path(tmp_path):
+    (tmp_path / "proof.txt").write_bytes((EXAMPLES / "us-gaps.txt").read_bytes())
+    label_list = tmp_path / "labels.csv"
+    label_list.write_text("market,label,supplier\nus,proof.txt,   \n", encoding="utf-8-sig")
+
+    for output_format in ("csv", "markdown"):
+        out = tmp_path / output_format
+        assert main([
+            "batch", str(label_list), "--output-dir", str(out), "--corrections", "--format", output_format,
+        ]) == 1
+
+    with (tmp_path / "csv" / "corrections.csv").open(encoding="utf-8-sig", newline="") as file:
+        reader = csv.DictReader(file)
+        assert reader.fieldnames == ["Label", "Rule", "Problem", "Label Text"]
+        assert [row["Label"] for row in reader] == ["proof.txt"] * 4
+    markdown = (tmp_path / "markdown" / "corrections.md").read_text(encoding="utf-8").splitlines()
+    assert markdown[0] == "**Label** proof.txt"
+    assert markdown[2] == "| Problem | Label Text |"
+    assert len(markdown[4:]) == 4
 
 
 def test_batch_corrections_does_not_write_an_incomplete_table(tmp_path, capsys):

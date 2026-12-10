@@ -70,12 +70,11 @@ Each command writes `report.md` and `report.pdf` to its output directory. Use a 
 
 ### Add a review ID
 
+Use the [US gap transcript](../examples/inputs/us-gaps.txt) from the root of a clone.
 Both formats show the installed tool version and the ruleset revision. To pair them with a transcript revision, add `--review-id draft-04` with a non-sensitive identifier. Use 1 to 32 ASCII letters, digits, hyphens or underscores, starting with a letter or digit.
 
-Use the [README example](../README.md#check-one-label) to create `label.txt`.
-
 ```sh
-supplement-label-check us label.txt --output-dir review-report --review-id draft-04
+supplement-label-check us examples/inputs/us-gaps.txt --output-dir review-report --review-id draft-04
 ```
 
 ### Bilingual Canadian walkthrough
@@ -96,24 +95,17 @@ supplement-label-check us examples/inputs/us-ambiguous.txt --output-dir demo/us-
 
 ## Check a list of labels
 
+Use the [sample batch CSV](../examples/batch.csv) and its example transcripts from the root of a clone.
 List label transcripts in a UTF-8 CSV with `market` (`us` or `ca`) and `label` columns. Relative label paths start from the CSV's directory. Quote paths with leading spaces to preserve them. Use optional `sku` and `revision` columns to identify each draft. A `version` column can also supply the revision. If both `revision` and `version` contain values, they must match. A field containing only whitespace counts as empty.
 
 Headers are case-insensitive. Blank rows are ignored. Quote fields containing commas. If you include extra columns, keep each row the same width as the header and leave unused cells empty.
 
-Create `label.txt` from the [README example](../README.md#check-one-label).
-Save this example as `labels.csv` next to `label.txt`.
-
-```csv
-market,label,sku,revision
-us,label.txt,MAG-120,draft-04
-```
-
 ```sh
-supplement-label-check batch labels.csv --output-dir batch-report
+supplement-label-check batch examples/batch.csv --output-dir batch-report
 ```
 
 ```text
-Labels checked: 1. Labels with missing text cues: 1. Labels with ambiguous matches: 0. Rows with errors: 0.
+Labels checked: 4. Labels with missing text cues: 1. Labels with ambiguous matches: 1. Rows with errors: 0.
 See batch-report/summary.csv or batch-report/summary.json.
 ```
 
@@ -125,9 +117,8 @@ Batch exit status is `0` when all labels are checked and have no missing or ambi
 
 ### Make a correction list
 
-Add `--corrections` to get one row per missing cue, ambiguous cue, or serving size and directions conflict. Include `SKU`, `Artwork Rev` (or `Revision`), `Supplier`, and `Artwork File` in the label list so the recipient can find the right proof.
-
-Run this fictional artwork list from the root of a clone.
+Use the [sample artwork list](../examples/artwork-list.csv) from the root of a clone.
+Add `--corrections` to get one row per missing cue, ambiguous cue, or serving size and directions conflict. Include `SKU`, `Artwork Rev` (or `Revision`), `Supplier`, and `Artwork File` so the recipient can find the right proof. `Label` is the path to its text transcript.
 
 ```sh
 supplement-label-check batch examples/artwork-list.csv --output-dir correction-report --corrections
@@ -138,19 +129,20 @@ Corrections found: 1. Labels checked: 1.
 See correction-report/corrections.csv.
 ```
 
-The row for `DEMO-31`, revision `R03`, is open. It gives the transcript lines `6, 12` and quotes the two conflicting lines. A missing cue with no source line reads `No matching text` and still gives the label list row.
+The row for `DEMO-31`, revision `R03`, names `DEMO-31_R03.pdf` and quotes transcript lines `6, 12`. Check the approved dose before changing either line. A missing cue with no source line reads `No matching text`.
 
-Use `--format markdown` to write `corrections.md`. The command exits with `0` for an empty list, `1` when there are corrections, and `2` if an input or output fails. Fix any input errors and rerun to get the full list.
+Use the default CSV to filter by supplier or rule. Use `--format markdown` to write a shorter review table in `corrections.md`. Populated CSV reports omit columns with no values. The command exits with `0` for an empty list, `1` when there are corrections, and `2` if an input or output fails. Fix any input errors and rerun to get the full list.
 
 ## Compare a proof with approved specs
 
+Use the [sample proof](../examples/spec-draft.csv) and [approved specs](../examples/spec-approved.csv) from the root of a clone.
 Use two UTF-8 CSVs for the same run. Both need `SKU`, `Ingredient ID`, `Amount per Serving`, `Unit`, and `Net Contents (capsules)`. Include `Ingredient` for the ingredient name. Each SKU and revision can have several ingredients. Enter the capsule count once or repeat the same number on its ingredient rows.
 
-Put `Artwork Rev` in the proof, or pass `--artwork-register artwork-register.csv` with `SKU` and `Artwork Rev`. If the register lists more than one revision for a SKU, put the revision on the proof rows too. Including `Artwork Rev` in the approved table matches by revision. Without it, the same approved spec applies to every proof revision of that SKU. Add `Supplier`, `Artwork File`, and `Artwork Date` in the proof or register to carry them into the report. Dates are copied as text in the format you supplied.
+Put `Artwork Rev` in the proof, or use `--artwork-register` with the path to a CSV containing `SKU` and `Artwork Rev`. If the register lists more than one revision for a SKU, put the revision on the proof rows too. Including `Artwork Rev` in the approved table matches by revision. Without it, the same approved spec applies to every proof revision of that SKU. Add `Supplier`, `Artwork File`, and `Artwork Date` in the proof or register to carry them into the report. Dates are copied as text in the format you supplied.
 
-Headers ignore case and extra spaces. Blank rows are skipped. Write decimals with a point and quote grouped numbers such as `"1,250.5"`. The comparison uses exact decimal values and unit text, ignoring case and extra spaces in units. It makes no unit conversions and does not compare `%DV`. It reports blank proof values and ingredients missing from either input.
+Headers ignore case and extra spaces. Blank rows are skipped. Write decimals with a point and quote grouped numbers such as `"1,250.5"`. The comparison uses exact decimal values and unit text, ignoring case and extra spaces in units. It reports blank proof values and ingredients missing from either input. Use the same units in both inputs.
 
-Run these fictional examples from the root of a clone.
+For an ingredient with an amount or unit difference, `%DV Change` shows the corresponding change when both inputs give a numeric `%DV`, such as `19` or `19%`. Compare the supplied %DV values separately when the amounts and units match.
 
 ```sh
 supplement-label-check compare-specs examples/spec-draft.csv examples/spec-approved.csv --output-dir spec-report
@@ -161,12 +153,14 @@ Differences found: 2. SKU and revision pairs affected: 1.
 See spec-report/spec-differences.csv.
 ```
 
-| SKU | Revision | Check | Proof | Approved |
-| --- | --- | --- | --- | --- |
-| DEMO-07 | R03 | Calcium amount per serving | 250 mg | 200 mg |
-| DEMO-07 | R03 | Net contents | 90 capsules | 60 capsules |
+**Revision** R03 · **Artwork File** DEMO-07_R03.pdf
 
-The full table gives the ingredient IDs, artwork details, match columns, and source CSV names and row numbers. Use `--format markdown` to write `spec-differences.md`. To keep leading zeros in Excel, import the ID columns as Text. The command exits with `0` for an empty comparison table, `1` for differences, and `2` for input or output errors.
+| SKU | Item | Problem | Proof | Approved | %DV Change |
+| --- | --- | --- | --- | --- | --- |
+| DEMO-07 | CA-01 Calcium (Amount per Serving) | Amount differs | 250 mg | 200 mg | 19% to 15% |
+| DEMO-07 | Net Contents | Count differs | 90 capsules | 60 capsules | |
+
+The default CSV gives ingredient IDs, artwork details, match columns, and source CSV names and row numbers. It omits columns with no values when there are differences. Use `--format markdown` to write a shorter review table in `spec-differences.md`. To keep leading zeros in Excel, import the ID columns as Text. The command exits with `0` for an empty comparison table, `1` for differences, and `2` for input or output errors.
 
 ## Compare the serving size with the directions
 

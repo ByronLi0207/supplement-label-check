@@ -8,6 +8,7 @@ import re
 from typing import Iterator, Optional
 
 from .batch import _records
+from .table_output import _markdown_cell, table_file
 
 
 SPEC_FIELDS = (
@@ -15,8 +16,10 @@ SPEC_FIELDS = (
     "Check", "Problem", "Proof Value", "Proof Unit", "Approved Value", "Approved Unit",
     "Proof CSV", "Proof Row", "Approved CSV", "Approved Row", "Match By",
 )
+_MARKDOWN_FIELDS = ("SKU", "Revision", "Artwork File", "Item", "Problem", "Proof", "Approved")
 _AMOUNT = "amount per serving"
 _COUNT = "net contents (capsules)"
+_DAILY_VALUE = "%dv"
 _INGREDIENT_ID = "ingredient id"
 _SPEC_HEADERS = ("sku", _INGREDIENT_ID, _AMOUNT, "unit", _COUNT)
 _ARTWORK_FIELDS = ("supplier", "artwork file", "artwork date")
@@ -83,6 +86,15 @@ def _number(row: _Row, name: str) -> Optional[Decimal]:
     if not _NUMBER.fullmatch(value):
         raise row.error(name, 'expected a nonnegative number. Use a decimal point and quote thousands, as in "1,250".')
     return Decimal(value.replace(",", ""))
+
+
+def _daily_value(row: Optional[_Row]) -> Optional[Decimal]:
+    if row is None:
+        return None
+    value = row.get(_DAILY_VALUE).strip().removesuffix("%").rstrip()
+    if _NUMBER.fullmatch(value):
+        return Decimal(value.replace(",", ""))
+    return None
 
 
 def _read_artwork(path: Path) -> dict[str, dict[str, _Row]]:
@@ -208,6 +220,12 @@ def _ingredient_differences(proof: Optional[_Product], approved: Optional[_Produ
         else:
             continue
 
+        dv_change = ""
+        draft_dv = _daily_value(draft_row)
+        spec_dv = _daily_value(spec_row)
+        if draft_dv is not None and spec_dv is not None and draft_dv != spec_dv:
+            dv_change = f"{_display(draft_dv)}% to {_display(spec_dv)}%"
+
         source = draft_row or spec_row
         yield {
             "Ingredient ID": source.get(_INGREDIENT_ID),
@@ -219,6 +237,7 @@ def _ingredient_differences(proof: Optional[_Product], approved: Optional[_Produ
             "Proof Unit": draft_unit,
             "Approved Value": _display(spec_amount),
             "Approved Unit": spec_unit,
+            "%DV Change": dv_change,
             "Proof Row": draft_row.line if draft_row else "",
             "Approved Row": spec_row.line if spec_row else "",
         }
@@ -278,3 +297,43 @@ def compare_specs(proof_csv: Path, approved_csv: Path, artwork_register: Optiona
         rows.extend({**common, **row, "Match By": match_by} for row in _package_difference(proof, approved))
         affected += int(len(rows) > first)
     return rows, affected
+
+
+def _markdown_value(row: dict, side: str, common_unit: str) -> str:
+    value = row[f"{side} Value"]
+    unit = row[f"{side} Unit"].strip()
+    if not value or not unit or common_unit:
+        return value
+    return f"{value}%" if unit == "%" else f"{value} {unit}"
+
+
+def difference_file(rows: list[dict], output_format: str) -> tuple[str, bytes]:
+    optional_fields = ("%DV Change",) if any(row.get("%DV Change") for row in rows) else ()
+    if output_format != "markdown":
+        return table_file("spec-differences", SPEC_FIELDS + optional_fields, rows, output_format)
+
+    units = {
+        row[f"{side} Unit"].strip()
+        for row in rows
+        for side in ("Proof", "Approved")
+        if row[f"{side} Value"]
+    }
+    common_unit = units.pop() if len(units) == 1 else ""
+    markdown_rows = []
+    for row in rows:
+        ingredient = " ".join(part for part in (row.get("Ingredient ID"), row.get("Ingredient")) if part)
+        item = f"{ingredient} ({row['Check']})" if ingredient else row["Check"]
+        markdown_rows.append({
+            **row,
+            "Item": item,
+            "Proof": _markdown_value(row, "Proof", common_unit),
+            "Approved": _markdown_value(row, "Approved", common_unit),
+        })
+    name, content = table_file(
+        "spec-differences", _MARKDOWN_FIELDS + optional_fields, markdown_rows, output_format,
+        once=("Revision", "Artwork File"),
+    )
+    if common_unit:
+        unit_text = "percent" if common_unit == "%" else _markdown_cell(common_unit)
+        content = f"Proof and approved values are in {unit_text}.\n\n".encode("utf-8") + content
+    return name, content

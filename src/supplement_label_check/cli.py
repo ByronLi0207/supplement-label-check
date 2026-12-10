@@ -145,7 +145,13 @@ def _batch_main(argv) -> int:
         if not rows:
             raise ValueError(f"{args.label_list}: label list contains no labels")
         if args.corrections:
-            output = table_file("corrections", batch.CORRECTION_FIELDS, corrections, args.format or "csv")
+            output_format = args.format or "csv"
+            fields = batch.CORRECTION_FIELDS
+            if output_format == "markdown":
+                fields = batch.correction_markdown_fields(corrections)
+            output = table_file(
+                "corrections", fields, corrections, output_format, once=("Revision", "Artwork File", "Label"),
+            )
             _write_outputs(args.output_dir, (output,))
             print(f"Corrections found: {len(corrections)}. Labels checked: {len(rows)}.")
             print(f"See {args.output_dir / output[0]}.")
@@ -174,7 +180,7 @@ def _batch_main(argv) -> int:
 def _compare_specs_main(argv) -> int:
     parser = argparse.ArgumentParser(
         prog=f"{Path(sys.argv[0]).name} compare-specs",
-        description="Compare a proof CSV with approved ingredient amounts and capsule counts.",
+        description="Compare proof amounts and capsule counts with approved specs.",
     )
     parser.add_argument("proof", metavar="draft-facts.csv", type=Path)
     parser.add_argument("approved", metavar="approved-specs.csv", type=Path)
@@ -184,7 +190,7 @@ def _compare_specs_main(argv) -> int:
     args = parser.parse_args(argv)
     try:
         rows, affected = specs.compare_specs(args.proof, args.approved, args.artwork_register)
-        output = table_file("spec-differences", specs.SPEC_FIELDS, rows, args.format)
+        output = specs.difference_file(rows, args.format)
         _write_outputs(args.output_dir, (output,))
     except FileExistsError as error:
         print(f"Error: output already exists at {error.filename}. Choose a different output directory.",

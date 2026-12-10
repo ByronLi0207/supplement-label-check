@@ -26,15 +26,15 @@ def test_correction_rows_keep_artwork_ids_and_exact_cue_text(tmp_path):
 
     assert issue == {
         "SKU": "0012", "Revision": "R03", "Supplier": "Supplier Demo",
-        "Artwork File": "0012_R03.pdf", "Label": "ambiguous.txt", "List Row": 4,
+        "Artwork File": "0012_R03.pdf", "Label": "ambiguous.txt",
         "Rule": "US-SERVING-SIZE", "Problem": "Ambiguous text cue for Serving size",
-        "Label Lines": "6", "Label Text": "Serving\u00a0Size 1 g (500 mg)", "Status": "Open",
+        "Label Lines": "6", "Label Text": "Serving\u00a0Size 1 g (500 mg)",
     }
     [ordinary_label] = batch.read_manifest(labels, ("us",))
     assert ordinary_label.revision == ""
 
 
-def test_missing_cues_are_open_even_without_a_source_line():
+def test_missing_cues_are_included_even_without_a_source_line():
     path = INPUTS / "us-gaps.txt"
     report = check_label("us", path)
     label = batch.LabelRow(2, "us", path.name, "0012", "R03", "")
@@ -46,7 +46,6 @@ def test_missing_cues_are_open_even_without_a_source_line():
         "US-IDENTITY", "US-NET-QUANTITY", "US-SERVING-SIZE", "US-ADVERSE-EVENT-CONTACT",
     }
     assert len(rows) == 4
-    assert all(row["Status"] == "Open" for row in rows)
     serving_size = next(row for row in rows if row["Rule"] == "US-SERVING-SIZE")
     assert serving_size["Problem"] == "Missing text cue for Serving size"
     assert serving_size["Label Lines"] == ""
