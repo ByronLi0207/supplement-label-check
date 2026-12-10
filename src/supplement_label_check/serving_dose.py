@@ -8,7 +8,7 @@ import unicodedata
 
 from .rules import Span
 from .transcript import SPACE_GROUPED_INTEGER, quantity_value
-from .us import serving_size_cue
+from .us import VEGETABLE_CAPSULE, serving_size_cue
 
 
 MISMATCH_ID = "SERVING-DOSE-MISMATCH"
@@ -213,7 +213,7 @@ def compare_serving_dose(text: str, market: str) -> tuple[Optional[ServingDoseMi
                 return None, False
             if re.fullmatch(_TABLET, unit, _FLAGS):
                 form = "tablet"
-            elif re.fullmatch(_CAPSULE, unit, _FLAGS):
+            elif re.fullmatch(rf"(?:{_CAPSULE}|{VEGETABLE_CAPSULE})", unit, _FLAGS):
                 form = "capsule"
             else:
                 return None, False

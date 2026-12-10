@@ -37,6 +37,15 @@ def test_us_example_flags_missing_baseline_cues():
     assert results["US-FACTS-EXEMPTIONS"] == "review"
 
 
+def test_dsld_vegetable_capsule_net_quantity():
+    assert statuses("120 Vegetable Capsule(s)")["US-NET-QUANTITY"] == "present"
+
+
+def test_dsld_vegetable_capsule_serving_size():
+    text = "Supplement Facts\nServing Size: 2 Vegetable Capsule(s)\nServings per Container: 60"
+    assert statuses(text)["US-SERVING-SIZE"] == "present"
+
+
 def test_directions_and_empty_headings_do_not_supply_quantities():
     results = statuses(
         "Supplement Facts\n"

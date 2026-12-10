@@ -146,7 +146,7 @@ Both reports include the excerpts. Use `--details` to see them in the terminal. 
 
 ## Example results
 
-All examples are fictional. The two cue-complete fixtures contain the cues checked in their respective lists. Their reports still require human review, including bilingual content for Canada. The Canadian sample NPN is a fictional placeholder. The gap fixtures omit selected cues on purpose. The US serving-size walkthrough has one ambiguous cue among its 12 manual-review items.
+The examples in this table are fictional. The two cue-complete fixtures contain the cues checked in their respective lists. Their reports still require human review, including bilingual content for Canada. The Canadian sample NPN is a fictional placeholder. The gap fixtures omit selected cues on purpose. The US serving-size walkthrough has one ambiguous cue among its 12 manual-review items.
 
 | Market and example | Cue found | Cue not found | Manual review | Input | Generated reports |
 | --- | ---: | ---: | ---: | --- | --- |

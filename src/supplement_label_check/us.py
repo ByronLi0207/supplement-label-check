@@ -52,8 +52,9 @@ _US_AREA_CODES = frozenset("""
     951 952 954 956 959 970 971 972 973 975 978 979 980 983 984 985 986 989
 """.split())
 
+VEGETABLE_CAPSULE = r"vegetable[ \t]+capsule(?:s|\(s\))?"
 _FORM = (
-    r"(?:tablets?|capsules?|caplets?|(?:soft[ -]?)?gelcaps?|soft[ -]?gels?|"
+    rf"(?:tablets?|capsules?|{VEGETABLE_CAPSULE}|caplets?|(?:soft[ -]?)?gelcaps?|soft[ -]?gels?|"
     r"gumm(?:y|ies)|packets?|sachets?|chews?|lozenges?)"
 )
 _SCOOP = r"(?:(?:level|rounded|heaped|heaping)[ \t]+)?scoops?"
@@ -99,12 +100,12 @@ _NET_END = (
 _LINE_FLAGS = re.IGNORECASE | re.MULTILINE
 _EXPLICIT_NET_START = (
     rf"^[ \t]*{_NET_PREFIX}\b[.: \t]*(?:\n[ \t]*)?"
-    rf"{_QUANTITY}[ \t]*(?P<primary_unit>{_COUNT_UNIT}|{_WEIGHT_UNIT}|{_VOLUME_UNIT})\b"
+    rf"{_QUANTITY}[ \t]*(?P<primary_unit>{_COUNT_UNIT}|{_WEIGHT_UNIT}|{_VOLUME_UNIT})(?!\w)"
 )
 _SUFFIX_NET_START = (
     rf"^[ \t]*{_QUANTITY}[ \t]*(?P<primary_unit>{_WEIGHT_UNIT})\b[. \t]+{_NET_WEIGHT}\b\.?"
 )
-_BARE_NET_START = rf"^[ \t]*{_QUANTITY}[ \t]*(?P<primary_unit>{_COUNT_UNIT}|{_FLUID_OUNCE})\b"
+_BARE_NET_START = rf"^[ \t]*{_QUANTITY}[ \t]*(?P<primary_unit>{_COUNT_UNIT}|{_FLUID_OUNCE})(?!\w)"
 _BARE_WEIGHT_START = rf"^[ \t]*{_QUANTITY}[ \t]*(?P<primary_unit>{_WEIGHT_UNIT})\b"
 _PAIRED_VOLUME_START = rf"^[ \t]*{_QUANTITY}[ \t]*(?P<primary_unit>{_METRIC_VOLUME})\b"
 _EXPLICIT_NET, _SUFFIX_NET, _BARE_NET, _BARE_WEIGHT = (
@@ -163,7 +164,7 @@ _APPROXIMATE = r"(?:(?:about|approx(?:imately)?\.?)[ \t]+)?"
 _SERVING_EQUIVALENT = (
     rf"(?:[ \t]*(?:\n[ \t]*)?(?P<parenthesis>\()[ \t]*|[ \t]*/[ \t]*)"
     rf"{_APPROXIMATE}(?P<secondary>{_NUMBER})[ \t]*"
-    rf"(?P<secondary_unit>{_SERVING_UNIT})\b\.?"
+    rf"(?P<secondary_unit>{_SERVING_UNIT})(?!\w)\.?"
     r"(?(parenthesis)[ \t]*\))"
 )
 # The two daily amount notes in 21 CFR 101.36(e)(9)(ii) are separate from the serving amount.
@@ -176,7 +177,7 @@ _DAILY_AMOUNT_NOTE = (
 _NEXT_FACTS_ROW = r"(?:(?:servings|servs\.?)[ \t]+per[ \t]+container|amount[ \t]+per)\b"
 _SERVING_SIZE = re.compile(
     rf"{_ROW_START}{_SERVING_LABEL}[ \t]*:?[ \t]*(?:\n[ \t]*)?"
-    rf"{_QUANTITY}[ \t]*(?P<serving_unit>{_SERVING_UNIT})\b\.?(?:{_SERVING_EQUIVALENT})?"
+    rf"{_QUANTITY}[ \t]*(?P<serving_unit>{_SERVING_UNIT})(?!\w)\.?(?:{_SERVING_EQUIVALENT})?"
     rf"(?:{_DAILY_AMOUNT_NOTE})?"
     r"(?:[ \t]+per[ \t]+serving\b)?[ \t]*\.?[ \t]*"
     rf"(?=$|[;|]|{_NEXT_FACTS_ROW})"
@@ -379,6 +380,8 @@ def _match_net_quantity(text: str) -> tuple[str, tuple[tuple[int, int], ...]]:
 def _count_serving_unit(unit: str) -> str:
     if not _COUNT_SERVING_UNIT.fullmatch(unit):
         return ""
+    if re.fullmatch(VEGETABLE_CAPSULE, unit, re.IGNORECASE):
+        return "capsule"
     name = re.sub(r"[ \t-]+", "", unit.casefold())
     if name.endswith(("scoop", "scoops")):
         return "scoop"

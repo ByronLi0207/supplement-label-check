@@ -60,6 +60,8 @@ Run commands that use `examples/` from the root of a clone.
 | Show a serving size and directions conflict | `supplement-label-check us examples/inputs/us-serving-dose-mismatch.txt --output-dir dose-report --details` | [Serving size and directions](docs/guide.md#compare-the-serving-size-with-the-directions) |
 | Add a draft ID to reports | `supplement-label-check us label.txt --output-dir review-report --review-id draft-04` | [Review ID](docs/guide.md#add-a-review-id) |
 
+See the [case study using an NIH label record](docs/case-dsld.md).
+
 ## Input format
 
 - Use UTF-8 plain text, up to 1 MiB per label.
