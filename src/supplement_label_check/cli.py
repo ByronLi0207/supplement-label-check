@@ -91,5 +91,13 @@ def main(argv=None) -> int:
         print(f"Error: {error}", file=sys.stderr)
         return 2
     print(" | ".join(report.summary()))
+    for title, findings in (
+        ("Not found on the label:", [f for f in report.findings if f.status == "missing"]),
+        ("Found but ambiguous:", [f for f in report.findings if f.status == "review" and f.line_ranges]),
+    ):
+        if findings:
+            print(title)
+            for finding in findings:
+                print(f"  {finding.rule.id}: {finding.rule.title}")
     print(f"Wrote report.md and report.pdf to {args.output_dir}")
     return 0

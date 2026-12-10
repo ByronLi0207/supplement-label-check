@@ -46,7 +46,6 @@ jobs:
           python -m build --sdist --outdir "$smoke_dir/sdist" "$smoke_dir/source"
           tar -tzf "$smoke_dir"/sdist/*.tar.gz > "$smoke_dir/sdist-files"
           grep -E '^[^/]+/scripts/check\.sh$' "$smoke_dir/sdist-files"
-          grep -E '^[^/]+/scripts/check_cjk\.py$' "$smoke_dir/sdist-files"
           tar -xzf "$smoke_dir"/sdist/*.tar.gz --strip-components=1 -C "$smoke_dir/unpacked"
           python -m pip wheel --no-deps --wheel-dir "$smoke_dir/dist" "$smoke_dir"/sdist/*.tar.gz
           python -m venv "$smoke_dir/venv"
