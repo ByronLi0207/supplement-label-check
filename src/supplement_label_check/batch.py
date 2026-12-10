@@ -7,9 +7,10 @@ from io import StringIO
 import json
 from pathlib import Path
 import re
-from typing import Collection, Iterator, TextIO
+from typing import Collection, Iterator, Optional, TextIO
 
 from .rules import Finding, RULESET_REVISION
+from .serving_dose import EVIDENCE_LABELS, MISMATCH_ID, ServingDoseMismatch, evidence_heading
 
 
 _INVALID_MANIFEST_CHARACTER = re.compile(r"[\x00\udc80-\udcff]")
@@ -101,14 +102,17 @@ def read_manifest(manifest: Path, markets: Collection[str]) -> Iterator[LabelRow
             )
 
 
-def summary_row(row: LabelRow, findings: tuple[Finding, ...] = (), *, error: str = "") -> dict:
+def summary_row(
+    row: LabelRow, findings: tuple[Finding, ...] = (), *,
+    error: str = "", serving_dose_mismatch: Optional[ServingDoseMismatch] = None,
+) -> dict:
     error = error or row.error
     counts = Counter(finding.status for finding in findings)
     missing = [finding.rule.id for finding in findings if finding.status == "missing"]
     ambiguous = [
         finding.rule.id for finding in findings if finding.status == "review" and finding.line_ranges
     ]
-    return {
+    result = {
         "manifest_line": row.line,
         "market": row.market,
         "label": row.label,
@@ -126,14 +130,24 @@ def summary_row(row: LabelRow, findings: tuple[Finding, ...] = (), *, error: str
         },
         "error": error,
     }
+    if serving_dose_mismatch:
+        entries = serving_dose_mismatch.entries()
+        result["issue_lines"][MISMATCH_ID] = tuple(sorted({item.lines for _, item in entries}))
+        result["serving_dose_mismatch"] = {
+            field: {"lines": item.lines, "text": item.text} for field, item in entries
+        }
+    return result
 
 
 def summary_files(rows: list[dict]) -> tuple[tuple[str, bytes], ...]:
     csv_file = StringIO(newline="")
-    writer = csv.DictWriter(csv_file, fieldnames=(
+    fields = (
         "ruleset_revision", "manifest_line", "market", "label", "sku", "revision", "present", "missing",
         "review", "ambiguous", "missing_rule_ids", "ambiguous_rule_ids", "issue_lines", "error",
-    ))
+    )
+    if any("serving_dose_mismatch" in row for row in rows):
+        fields += ("serving_dose_mismatch",)
+    writer = csv.DictWriter(csv_file, fieldnames=fields)
     writer.writeheader()
     for row in rows:
         csv_row = {"ruleset_revision": RULESET_REVISION, **row}
@@ -151,6 +165,11 @@ def summary_files(rows: list[dict]) -> tuple[tuple[str, bytes], ...]:
             lines = ", ".join(str(first) if first == last else f"{first}-{last}" for first, last in ranges)
             csv_issues.append(f"{rule_id}: {lines}")
         csv_row["issue_lines"] = ";".join(csv_issues)
+        if "serving_dose_mismatch" in row:
+            csv_row["serving_dose_mismatch"] = "\n".join(
+                f"{evidence_heading(EVIDENCE_LABELS[field], item['lines'])} {item['text']}"
+                for field, item in row["serving_dose_mismatch"].items()
+            )
         writer.writerow(csv_row)
     payload = {"ruleset_revision": RULESET_REVISION, "labels": rows}
     return (

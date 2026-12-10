@@ -10,6 +10,7 @@ from typing import Optional
 from . import batch, canada, us
 from .reports import Report, markdown_report, pdf_report
 from .rules import evaluate
+from .serving_dose import EVIDENCE_LABELS, evidence_heading, find_serving_dose_mismatch
 
 
 MARKETS = {
@@ -62,7 +63,10 @@ def check_label(market: str, path: Path, *, review_id: Optional[str] = None) -> 
                               "Remove it and save the transcript as UTF-8 plain text.")
     if not text.strip():
         raise TranscriptError("label transcript is empty. Add the label text and save the file.")
-    return Report(market_name, scope, evaluate(text, rules), review_id=review_id)
+    return Report(
+        market_name, scope, evaluate(text, rules), review_id=review_id,
+        serving_dose_mismatch=find_serving_dose_mismatch(text, market),
+    )
 
 
 def _write_reports(report: Report, output_dir: Path) -> None:
@@ -112,7 +116,7 @@ def _batch_main(argv) -> int:
                 detail = error.strerror if isinstance(error, OSError) else str(error)
                 rows.append(batch.summary_row(row, error=f"column 'label': {row.label!r}: {detail}"))
             else:
-                rows.append(batch.summary_row(row, report.findings))
+                rows.append(batch.summary_row(row, report.findings, serving_dose_mismatch=report.serving_dose_mismatch))
         if not rows:
             raise ValueError(f"{args.label_list}: label list contains no labels")
         _write_outputs(args.output_dir, batch.summary_files(rows))
@@ -128,8 +132,10 @@ def _batch_main(argv) -> int:
     row_errors = len(rows) - len(checked)
     with_missing = sum(row["missing"] > 0 for row in checked)
     with_ambiguity = sum(row["ambiguous"] > 0 for row in checked)
+    with_dose_conflict = sum("serving_dose_mismatch" in row for row in checked)
+    dose_summary = f" Labels with serving size and directions conflicts: {with_dose_conflict}." if with_dose_conflict else ""
     print(f"Labels checked: {len(checked)}. Labels with missing text cues: {with_missing}. "
-          f"Labels with ambiguous matches: {with_ambiguity}. Rows with errors: {row_errors}.")
+          f"Labels with ambiguous matches: {with_ambiguity}. Rows with errors: {row_errors}.{dose_summary}")
     print(f"See {args.output_dir / 'summary.csv'} or {args.output_dir / 'summary.json'}.")
     return 2 if row_errors else int(with_missing > 0 or with_ambiguity > 0)
 
@@ -146,6 +152,7 @@ def main(argv=None) -> int:
     parser.add_argument("label", type=Path, help="UTF-8 plain text file (up to 1 MiB)")
     parser.add_argument("--output-dir", required=True, type=Path, help="directory for both new reports")
     parser.add_argument("--review-id", help="optional non-sensitive identifier for both reports")
+    parser.add_argument("--details", action="store_true", help="show serving size and directions evidence in the terminal")
     args = parser.parse_args(argv)
 
     try:
@@ -163,8 +170,14 @@ def main(argv=None) -> int:
         return 2
     missing = [finding for finding in report.findings if finding.status == "missing"]
     ambiguous = [finding for finding in report.findings if finding.status == "review" and finding.line_ranges]
-    print(f"Checks with no matching text: {len(missing)}. Checks with ambiguous matches: {len(ambiguous)}.")
+    mismatch = report.serving_dose_mismatch
+    dose_summary = " Serving size and directions conflicts: 1." if mismatch else ""
+    print(f"Checks with no matching text: {len(missing)}. Checks with ambiguous matches: {len(ambiguous)}.{dose_summary}")
     print(f"See {args.output_dir / 'report.md'} or {args.output_dir / 'report.pdf'} for findings and manual checks.")
+    if args.details and mismatch:
+        for field, evidence in mismatch.entries():
+            print(evidence_heading(EVIDENCE_LABELS[field], evidence.lines))
+            print(evidence.text)
     for title, findings in (
         ("No matching text in the transcript:", missing),
         ("Found but ambiguous:", ambiguous),

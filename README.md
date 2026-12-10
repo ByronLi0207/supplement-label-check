@@ -76,6 +76,27 @@ Each row that fails validation or points to an unreadable transcript gets an err
 
 Batch exit status is `0` when all labels are checked and have no missing or ambiguous cues, `1` when findings need follow-up for either reason, and `2` on an input or output error. A failed row gives status `2` even when summaries were written.
 
+## Serving size and directions
+
+The check flags different fixed counts of tablets or capsules in the declared serving and the directions for one dose. It reads English and French wording and skips ranges and unclear doses.
+
+Run this synthetic example from the root of a cloned repository.
+
+```sh
+supplement-label-check us examples/inputs/us-serving-dose-mismatch.txt --output-dir dose-report --details
+```
+
+```text
+Checks with no matching text: 0. Checks with ambiguous matches: 0. Serving size and directions conflicts: 1.
+See dose-report/report.md or dose-report/report.pdf for findings and manual checks.
+Serving size (line 6):
+Serving Size 2 Capsules
+Directions (line 12):
+Directions: Adults take 3 capsules with a meal.
+```
+
+Both reports include the excerpts. Use `--details` to see them in the terminal. In a batch with a conflict, `issue_lines` lists `SERVING-DOSE-MISMATCH`, and `serving_dose_mismatch` gives both excerpts and their line numbers. The conflict is advisory.
+
 ## What is checked
 
 | Market | Rules | Elements looked for in the text |

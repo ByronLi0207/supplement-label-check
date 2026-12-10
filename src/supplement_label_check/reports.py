@@ -13,6 +13,7 @@ from reportlab.pdfgen import canvas
 from reportlab.platypus import KeepTogether, Paragraph, SimpleDocTemplate
 
 from .rules import RULESET_REVISION, Finding
+from .serving_dose import EVIDENCE_LABELS, MISMATCH_TITLE, ServingDoseMismatch, evidence_heading
 
 
 DISCLAIMER = (
@@ -40,6 +41,7 @@ class Report:
     scope: str
     findings: tuple[Finding, ...]
     review_id: Optional[str] = None
+    serving_dose_mismatch: Optional[ServingDoseMismatch] = None
 
     def summary(self) -> tuple[str, ...]:
         return tuple(
@@ -111,8 +113,15 @@ def markdown_report(report: Report) -> str:
     ]
     if report.review_id is not None:
         lines.extend((f"Review ID: `{report.review_id}`", ""))
+    lines.extend((" | ".join(report.summary()), "", report.review_breakdown(), ""))
+    if report.serving_dose_mismatch:
+        lines.extend((f"## {MISMATCH_TITLE}", ""))
+        for field, evidence in report.serving_dose_mismatch.entries():
+            lines.extend((evidence_heading(EVIDENCE_LABELS[field], evidence.lines), ""))
+            lines.extend(f"    {line}" for line in evidence.text.split("\n"))
+            lines.append("")
     lines.extend((
-        " | ".join(report.summary()), "", report.review_breakdown(), "", "## Result guide", "",
+        "## Result guide", "",
         *(f"- **{label}**. {guide}" for label, guide in STATUS.values()), "",
     ))
     applicability = _manual_checks(report, priority=True)
@@ -206,8 +215,14 @@ def pdf_report(report: Report) -> bytes:
     story.extend((
         Paragraph("<b>" + escape(" | ".join(report.summary())) + "</b>", source_style),
         Paragraph(escape(report.review_breakdown()), source_style),
-        Paragraph(f"<b>Result guide.</b> {guide}", index_style),
     ))
+    if report.serving_dose_mismatch:
+        story.append(Paragraph(MISMATCH_TITLE, heading))
+        for field, evidence in report.serving_dose_mismatch.entries():
+            location = evidence_heading(EVIDENCE_LABELS[field], evidence.lines)
+            quote = escape(evidence.text).replace("\n", "<br/>")
+            story.append(Paragraph(f"<b>{location}</b><br/>{quote}", body))
+    story.append(Paragraph(f"<b>Result guide.</b> {guide}", index_style))
     applicability = _manual_checks(report, priority=True)
     if applicability:
         story.extend((
