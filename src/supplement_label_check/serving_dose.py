@@ -92,10 +92,12 @@ _DOSE_PREFIX = re.compile(
 _CAUTION_START = r"(?:do[ \t]+not|never|don['’]t|ne(?:[ \t]+|['’])|sans[ \t]+d[ée]passer)\b"
 _DOSE_CLAUSE_END = re.compile(rf"[;!?]|\.(?![0-9])|[ \t]+/[ \t]+|\n(?=[ \t]*{_CAUTION_START})", _FLAGS)
 _CAUTION = re.compile(rf"\s*{_CAUTION_START}", _FLAGS)
+_TIMED_AMOUNT = rf"(?:[0-9]+|{_WORD_NUMBER})\s+(?:in|at|with|before|after|le|au|à)\b"
 _NON_FIXED = re.compile(
     rf"(?:^\s*[-–—]\s*[0-9]|\b(?:or|ou)\s+(?:[0-9]|{_WORD_NUMBER}|more\b|less\b)|"
     rf"\b(?:in|en)\s+(?:[0-9]+|{_WORD_NUMBER})\s+(?:equal\s+)?(?:doses|prises)\b|"
     rf"\b(?:daily|per day|par jour)\s*[:,]\s*(?:[0-9]|{_WORD_NUMBER})|"
+    rf"\b(?:daily|per day|par jour)\s*\(\s*{_TIMED_AMOUNT}[^()]*(?:,|\b(?:and|et)\b)\s*{_TIMED_AMOUNT}|"
     r"\b(?:divided|split|fractionn[ée]es?|r[ée]parti(?:e|es|s)?|throughout|total|maximum)\b)",
     _FLAGS,
 )

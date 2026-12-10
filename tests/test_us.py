@@ -344,6 +344,21 @@ def test_facts_prose_does_not_close_the_first_section():
 
 
 @pytest.mark.parametrize(
+    "daily_note",
+    ["Multiply amounts by 3 for total daily amount", "Total daily amount: 3 caplets per day"],
+    ids=["multiply-amounts", "total-daily-amount"],
+)
+def test_serving_size_accepts_cfr_daily_amount_notes(daily_note):
+    text = (
+        f"Supplement Facts\nServing Size: 1 Caplet ({daily_note})\n"
+        "Amount Per Serving\nDirections: Take 1 caplet three times daily."
+    )
+    finding = next(finding for finding in evaluate(text, RULES) if finding.rule.id == "US-SERVING-SIZE")
+    assert finding.status == "present"
+    assert finding.line_ranges == ((2, 2),)
+
+
+@pytest.mark.parametrize(
     "first,second,expected",
     [
         ("2 capsules", "6 capsules", "review"),

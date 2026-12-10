@@ -22,6 +22,9 @@ supplement-label-check = "supplement_label_check.cli:main"
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+supplement_label_check = ["fractions.ttf", "fractions-OFL.txt"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]

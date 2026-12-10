@@ -78,6 +78,23 @@ def test_recognized_expiry_date_forms(expiry):
 
 
 @pytest.mark.parametrize(
+    "expiry",
+    ["2029 January/ janvier", "January 2029 / janvier 2029", "août 2029 / August 2029"],
+)
+def test_bilingual_full_month_expiry_preserves_evidence(expiry):
+    finding = next(finding for finding in evaluate(f"EXP {expiry}", RULES) if finding.rule.id == "CA-05")
+    assert (finding.status, finding.line_ranges) == ("present", ((1, 1),))
+
+
+@pytest.mark.parametrize(
+    "expiry",
+    ["2029 January / février", "January 2029 / janvier 2028", "0000 January / janvier", "2029 January / January"],
+)
+def test_bilingual_full_month_expiry_requires_matching_dates(expiry):
+    assert statuses(f"EXP {expiry}")["CA-05"] == "missing"
+
+
+@pytest.mark.parametrize(
     "lot_heading", ["Lot No.:", "Lot", "N\u00b0 de lot :", "Lot Number / Num\u00e9ro de lot:"]
 )
 def test_wrapped_lot_codes_preserve_both_evidence_lines(lot_heading):

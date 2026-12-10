@@ -2,13 +2,17 @@
 
 from dataclasses import dataclass
 from importlib.metadata import PackageNotFoundError, version
+from importlib.resources import files
 from io import BytesIO
+import re
 from typing import Optional
 from xml.sax.saxutils import escape, quoteattr
 
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import letter
 from reportlab.lib.styles import ParagraphStyle
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas
 from reportlab.platypus import KeepTogether, Paragraph, SimpleDocTemplate
 
@@ -27,6 +31,9 @@ try:
 except PackageNotFoundError:
     _PACKAGE_VERSION = "uninstalled"
 _VERSION_LINE = f"Supplement Label Check {_PACKAGE_VERSION} | Ruleset revision {RULESET_REVISION}"
+# Helvetica covers ¼, ½ and ¾. Embed the other fraction glyphs used by the parser.
+_PDF_FRACTION = re.compile(r"([⁄⅐-⅞↉])")
+_PDF_FRACTION_FONT = "LabelCheckFractions"
 
 STATUS = {
     "present": ("Cue found", "Inspect the match in context."),
@@ -181,6 +188,16 @@ def _pdf_link(finding: Finding, color: str) -> str:
     return f'<link href="#{_anchor(finding)}" color="{color}"><u>{escape(_heading(finding))}</u></link>'
 
 
+def _pdf_quote(text: str) -> str:
+    quote = escape(text).replace("\n", "<br/>")
+    if _PDF_FRACTION.search(quote):
+        if _PDF_FRACTION_FONT not in pdfmetrics.getRegisteredFontNames():
+            with files(__package__).joinpath("fractions.ttf").open("rb") as font:
+                pdfmetrics.registerFont(TTFont(_PDF_FRACTION_FONT, font))
+        quote = _PDF_FRACTION.sub(rf'<font name="{_PDF_FRACTION_FONT}">\1</font>', quote)
+    return quote
+
+
 def pdf_report(report: Report) -> bytes:
     output = BytesIO()
     document = SimpleDocTemplate(
@@ -220,7 +237,7 @@ def pdf_report(report: Report) -> bytes:
         story.append(Paragraph(MISMATCH_TITLE, heading))
         for field, evidence in report.serving_dose_mismatch.entries():
             location = evidence_heading(EVIDENCE_LABELS[field], evidence.lines)
-            quote = escape(evidence.text).replace("\n", "<br/>")
+            quote = _pdf_quote(evidence.text)
             story.append(Paragraph(f"<b>{location}</b><br/>{quote}", body))
     story.append(Paragraph(f"<b>Result guide.</b> {guide}", index_style))
     applicability = _manual_checks(report, priority=True)

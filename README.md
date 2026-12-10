@@ -42,7 +42,6 @@ No matching text in the transcript:
   US-ADVERSE-EVENT-CONTACT: Domestic serious adverse event contact
 ```
 
-The four items listed have no matching text in the transcript.
 The two reports give the status of each check, the matching lines, and the source.
 See the [Markdown report](examples/reports/us-gaps.md) or [PDF report](examples/reports/us-gaps.pdf) for this label.
 
@@ -55,10 +54,9 @@ Run commands that use `examples/` from the root of a clone.
 | Task | Command | Guide |
 | --- | --- | --- |
 | Check a Canadian label | `supplement-label-check ca examples/inputs/ca-gaps.txt --output-dir demo/ca-gaps` | [Canadian label](docs/guide.md#check-a-canadian-label) |
-| Check a US label from the examples | `supplement-label-check us examples/inputs/us-gaps.txt --output-dir demo/us-gaps` | [US sample label](docs/guide.md#check-a-us-sample-label) |
 | Check a bilingual Canadian label | `python examples/bilingual_label.py demo/ca-bilingual/label.txt`<br>`supplement-label-check ca demo/ca-bilingual/label.txt --output-dir demo/ca-bilingual` | [Bilingual example](docs/guide.md#bilingual-canadian-walkthrough) |
 | Check an unclear US serving size | `supplement-label-check us examples/inputs/us-ambiguous.txt --output-dir demo/us-ambiguous` | [Ambiguous serving size](docs/guide.md#ambiguous-us-serving-size) |
-| Check a list of labels | `supplement-label-check batch labels.csv --output-dir batch-report` | [Batch checks](docs/guide.md#check-a-list-of-labels) |
+| Create a sample CSV and check its labels (uses `label.txt` above) | `printf '%s\n' 'market,label,sku,revision' 'us,label.txt,MAG-120,draft-04' > labels.csv`<br>`supplement-label-check batch labels.csv --output-dir batch-report` | [Batch checks](docs/guide.md#check-a-list-of-labels) |
 | Show a serving size and directions conflict | `supplement-label-check us examples/inputs/us-serving-dose-mismatch.txt --output-dir dose-report --details` | [Serving size and directions](docs/guide.md#compare-the-serving-size-with-the-directions) |
 | Add a draft ID to reports | `supplement-label-check us label.txt --output-dir review-report --review-id draft-04` | [Review ID](docs/guide.md#add-a-review-id) |
 

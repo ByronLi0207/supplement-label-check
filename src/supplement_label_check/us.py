@@ -166,10 +166,18 @@ _SERVING_EQUIVALENT = (
     rf"(?P<secondary_unit>{_SERVING_UNIT})\b\.?"
     r"(?(parenthesis)[ \t]*\))"
 )
+# The two daily amount notes in 21 CFR 101.36(e)(9)(ii) are separate from the serving amount.
+_DAILY_AMOUNT_NOTE = (
+    r"[ \t]*(?:\n[ \t]*)?\([ \t]*(?:"
+    r"multiply[ \t]+amounts[ \t]+by[ \t]+[1-9][0-9]*[ \t]+for[ \t]+total[ \t]+daily[ \t]+amount|"
+    rf"total[ \t]+daily[ \t]+amount[ \t]*:[ \t]*(?P<daily_amount>{_NUMBER})[ \t]*"
+    rf"{_SERVING_UNIT}\b\.?[ \t]+per[ \t]+day)[ \t]*\)"
+)
 _NEXT_FACTS_ROW = r"(?:(?:servings|servs\.?)[ \t]+per[ \t]+container|amount[ \t]+per)\b"
 _SERVING_SIZE = re.compile(
     rf"{_ROW_START}{_SERVING_LABEL}[ \t]*:?[ \t]*(?:\n[ \t]*)?"
     rf"{_QUANTITY}[ \t]*(?P<serving_unit>{_SERVING_UNIT})\b\.?(?:{_SERVING_EQUIVALENT})?"
+    rf"(?:{_DAILY_AMOUNT_NOTE})?"
     r"(?:[ \t]+per[ \t]+serving\b)?[ \t]*\.?[ \t]*"
     rf"(?=$|[;|]|{_NEXT_FACTS_ROW})"
     rf"(?!(?:[;|\n][ \t]*)+(?:\([ \t]*)?{_PACKAGE_WORDING})"
@@ -404,7 +412,7 @@ def _facts_matches(text: str, cue: re.Pattern) -> Iterator[tuple[re.Match, tuple
     end = boundary.start() if boundary else len(text)
     for match in cue.finditer(text[start:end]):
         fields = match.groupdict()
-        quantities = (fields.get("quantity"), fields.get("secondary"))
+        quantities = (fields.get("quantity"), fields.get("secondary"), fields.get("daily_amount"))
         if all(quantity is None or is_positive_quantity(quantity) for quantity in quantities):
             yield match, (start + match.start(), start + match.end())
 

@@ -11,6 +11,7 @@ from supplement_label_check.cli import check_label
         ("us", "Serving Size 2 Capsules", "Directions: Adults take 3 capsules with a meal."),
         ("us", "Serving Size: 2 tablets", "Suggested Use: As a dietary supplement, take one tablet twice daily."),
         ("us", "Serving Size: 2 capsules", "Directions: Take 3 capsules with 6 to 8 ounces of water."),
+        ("us", "Serving Size: 1 capsule", "Directions: Take 2 capsules daily (500 mg magnesium)."),
         ("ca", "Serving Size: 2 tablets", "Recommended dose: Adults: 1 tablet, 3 times daily."),
         ("ca", "Serving Size (Portion): 2 capsules", "Recommended adult dose: Take 3 capsules twice daily."),
         ("ca", "Taille de la portion : 2 comprimés", "Posologie : Adultes : prendre 1 comprimé deux fois par jour."),
@@ -28,6 +29,17 @@ def test_fixed_serving_and_single_dose_conflicts(tmp_path, market, serving, dire
     assert mismatch.serving_size.text == serving
     assert mismatch.directions.lines == (4, 4)
     assert mismatch.directions.text == directions
+
+
+def test_split_daily_total_is_not_a_single_dose(tmp_path):
+    path = tmp_path / "label.txt"
+    path.write_text(
+        "Supplement Facts\nServing Size 1 Capsule\n"
+        "Directions: Adults take 2 capsules daily (one in the morning and one in the evening).\n",
+        encoding="utf-8",
+    )
+
+    assert check_label("us", path).serving_dose_mismatch is None
 
 
 def test_exact_fraction_against_independent_half_tablet_count(tmp_path):

@@ -122,7 +122,7 @@ Start with `summary.csv` to sort by SKU, revision or issue. Both summaries list 
 
 Each row that fails validation or points to an unreadable transcript gets an error in both summaries. The other rows are still checked. An invalid header or CSV that cannot be parsed stops the batch.
 
-Batch exit status is `0` when all labels are checked and have no missing or ambiguous cues, `1` when findings need follow-up for either reason, and `2` on an input or output error. A failed row gives status `2` even when summaries were written.
+Batch exit status is `0` when all labels are checked and have no missing or ambiguous cues, `1` when findings need follow-up for either reason, and `2` on an input or output error. Status `0` also covers batches whose only findings are advisory serving size and directions conflicts. A failed row gives status `2` even when summaries were written.
 
 ## Compare the serving size with the directions
 
@@ -143,7 +143,7 @@ Directions (line 12):
 Directions: Adults take 3 capsules with a meal.
 ```
 
-Both reports include the excerpts. Use `--details` to see them in the terminal. In a batch with a conflict, `issue_lines` lists `SERVING-DOSE-MISMATCH`, and `serving_dose_mismatch` gives both excerpts and their line numbers. The conflict is advisory.
+Both reports include the excerpts. Use `--details` to see them in the terminal. In a batch with a conflict, `issue_lines` lists `SERVING-DOSE-MISMATCH`, and `serving_dose_mismatch` gives both excerpts and their line numbers.
 
 ## Example results
 
@@ -212,5 +212,3 @@ python -m pip install --upgrade pip
 python -m pip install -e '.[dev]'
 python -m pytest -q
 ```
-
-In the activated environment, `pip install -e '.[dev]'` also installs the development dependencies.

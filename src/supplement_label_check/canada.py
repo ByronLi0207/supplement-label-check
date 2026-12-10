@@ -116,8 +116,17 @@ _MONTH = r"(?:0?[1-9]|1[0-2]|" + "|".join(_MONTH_NAMES) + ")"
 _DATE_SEPARATOR = r"(?:[ \t]*[-/][ \t]*|[ \t]+)"
 _YEAR = r"[0-9]{4}"
 _DAY = r"(?:0?[1-9]|[12][0-9]|3[01])"
+_FULL_MONTH = (
+    r"(?:january|janvier|february|février|march|mars|april|avril|may|mai|june|juin|"
+    r"july|juillet|august|août|september|septembre|october|octobre|november|novembre|december|décembre)"
+)
+_FULL_MONTH_YEAR = rf"{_FULL_MONTH}{_DATE_SEPARATOR}{_YEAR}"
+_BILINGUAL_EXPIRY_VALUE = (
+    rf"{_YEAR}{_DATE_SEPARATOR}{_FULL_MONTH}[ \t]*/[ \t]*{_FULL_MONTH}|"
+    rf"{_FULL_MONTH_YEAR}[ \t]*/[ \t]*{_FULL_MONTH_YEAR}"
+)
 _EXPIRY_VALUE = (
-    rf"(?:{_YEAR}{_DATE_SEPARATOR}{_MONTH}(?:{_DATE_SEPARATOR}{_DAY})?|"
+    rf"(?:{_BILINGUAL_EXPIRY_VALUE}|{_YEAR}{_DATE_SEPARATOR}{_MONTH}(?:{_DATE_SEPARATOR}{_DAY})?|"
     rf"{_DAY}{_DATE_SEPARATOR}{_MONTH}{_DATE_SEPARATOR}{_YEAR}|"
     rf"{_MONTH}{_DATE_SEPARATOR}(?:{_DAY}{_DATE_SEPARATOR})?{_YEAR})"
 )
@@ -456,8 +465,22 @@ def _month_number(value: str) -> Optional[int]:
     )
 
 
+def _valid_bilingual_expiry_month(year: str, month: str, translation: str) -> bool:
+    return (
+        int(year) > 0
+        and month.casefold() != translation.casefold()
+        and _month_number(month) == _month_number(translation)
+    )
+
+
 def _valid_expiry_date(value: str) -> bool:
     parts = re.split(_DATE_SEPARATOR, value)
+    if len(parts) == 4:
+        month, year, translation, translated_year = parts
+        return year == translated_year and _valid_bilingual_expiry_month(year, month, translation)
+    if len(parts) == 3 and not parts[2].isdigit():
+        year, month, translation = parts
+        return _valid_bilingual_expiry_month(year, month, translation)
     if len(parts[0]) == 4 and parts[0].isdigit():
         year, month, *days = parts
         candidates = ((month, days[0] if days else "1"),)

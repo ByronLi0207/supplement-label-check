@@ -49,6 +49,22 @@ def test_details_puts_both_quoted_lines_in_stdout(tmp_path):
     assert "Directions (line 12):" in run.stdout and DIRECTIONS_TEXT in run.stdout
 
 
+@pytest.mark.parametrize("quantity", ["⅓", "⅐", "1↉", "1⁄3"])
+def test_pdf_first_page_preserves_fraction_in_dose_evidence(tmp_path, quantity):
+    directions = f"Directions: Adults take {quantity} tablets with dinner."
+    (tmp_path / "fractions.txt").write_text(
+        f"Supplement Facts\nServing Size 2 Tablets\n{directions}\n", encoding="utf-8",
+    )
+
+    run = run_cli(tmp_path, "us", "fractions.txt", "--output-dir", "report", "--details")
+
+    assert run.returncode == 0, run.stderr
+    markdown = (tmp_path / "report" / "report.md").read_text(encoding="utf-8")
+    first_page = PdfReader(tmp_path / "report" / "report.pdf").pages[0].extract_text()
+    assert directions in run.stdout and directions in markdown
+    assert directions in first_page
+
+
 @pytest.mark.parametrize("invalid_label", [False, True])
 def test_batch_exports_conflict_from_spreadsheet_csv(tmp_path, invalid_label):
     example_text = EXAMPLE.read_text(encoding="utf-8").replace("\n", "\r\n")
