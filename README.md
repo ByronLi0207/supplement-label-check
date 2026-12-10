@@ -50,6 +50,23 @@ The two report files have the same content. For every rule they give the status,
 
 More sample labels and their reports are in [examples/](examples/).
 
+## Batch checks
+
+List label transcripts in a UTF-8 CSV with `market` (`us` or `ca`) and `label` columns. Relative label paths start from the CSV's directory. Headers are case-insensitive, blank lines are ignored, and fields containing commas need quotes.
+
+```sh
+supplement-label-check batch examples/batch.csv --output-dir audit
+```
+
+```text
+Labels checked: 4. Labels with missing cues: 1.
+Wrote summary.csv and summary.json to audit
+```
+
+Both summaries list one row per label with the ruleset revision, cue counts, and missing and ambiguous rule IDs. The `review` count includes `ambiguous`.
+
+The exit status is `0` when all labels have zero missing cues, `1` when any label has missing cues, and `2` on an input or output error. The command writes both summaries before returning `1` and preserves existing output files.
+
 ## What is checked
 
 | Market | Rules | Elements looked for in the text |

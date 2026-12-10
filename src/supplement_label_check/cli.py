@@ -7,7 +7,7 @@ import re
 import sys
 from typing import Optional
 
-from . import canada, us
+from . import batch, canada, us
 from .reports import Report, markdown_report, pdf_report
 from .rules import evaluate
 
@@ -51,16 +51,20 @@ def check_label(market: str, path: Path, *, review_id: Optional[str] = None) -> 
 
 
 def _write_reports(report: Report, output_dir: Path) -> None:
-    outputs = (
-        (output_dir / "report.md", markdown_report(report).encode("utf-8")),
-        (output_dir / "report.pdf", pdf_report(report)),
-    )
+    _write_outputs(output_dir, (
+        ("report.md", markdown_report(report).encode("utf-8")),
+        ("report.pdf", pdf_report(report)),
+    ))
+
+
+def _write_outputs(output_dir: Path, outputs: tuple[tuple[str, bytes], ...]) -> None:
     output_dir.mkdir(parents=True, exist_ok=True)
     created = []
     try:
         with ExitStack() as stack:
             files = []
-            for path, _ in outputs:
+            for name, _ in outputs:
+                path = output_dir / name
                 files.append(stack.enter_context(path.open("xb")))
                 created.append(path)
             for file, (_, contents) in zip(files, outputs):
@@ -71,9 +75,47 @@ def _write_reports(report: Report, output_dir: Path) -> None:
         raise
 
 
+def _batch_main(argv) -> int:
+    parser = argparse.ArgumentParser(
+        prog=f"{Path(sys.argv[0]).name} batch",
+        description="Check label transcripts listed in a CSV manifest.",
+    )
+    parser.add_argument("manifest", type=Path, help="UTF-8 CSV with market and label columns")
+    parser.add_argument("--output-dir", required=True, type=Path, help="directory for both new summaries")
+    args = parser.parse_args(argv)
+
+    rows = []
+    try:
+        for line, market, label in batch.read_manifest(args.manifest, MARKETS):
+            try:
+                report = check_label(market, args.manifest.parent / label)
+            except (OSError, ValueError) as error:
+                detail = error.strerror if isinstance(error, OSError) else str(error)
+                raise ValueError(f"{args.manifest}, line {line}, column 'label': {label!r}: {detail}") from error
+            rows.append(batch.summary_row(line, market, label, report.findings))
+        if not rows:
+            raise ValueError(f"{args.manifest}: manifest contains no labels")
+        _write_outputs(args.output_dir, batch.summary_files(rows))
+    except FileExistsError:
+        print("Error: output already exists. Choose a different output directory.", file=sys.stderr)
+        return 2
+    except (OSError, ValueError) as error:
+        print(f"Error: {error}", file=sys.stderr)
+        return 2
+
+    with_missing = sum(row["missing"] > 0 for row in rows)
+    print(f"Labels checked: {len(rows)}. Labels with missing cues: {with_missing}.")
+    print(f"Wrote summary.csv and summary.json to {args.output_dir}")
+    return int(with_missing > 0)
+
+
 def main(argv=None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    if argv and argv[0] == "batch":
+        return _batch_main(argv[1:])
     parser = argparse.ArgumentParser(
         description="Check a UTF-8 supplement label transcript against selected official rules.",
+        epilog="Run %(prog)s batch --help to check multiple labels from a CSV manifest.",
     )
     parser.add_argument("market", choices=MARKETS, help="ca for Canada or us for the United States")
     parser.add_argument("label", type=Path, help="UTF-8 plain text file (up to 1 MiB)")

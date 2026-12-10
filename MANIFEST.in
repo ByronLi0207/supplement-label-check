@@ -1,2 +1,2 @@
 include scripts/check.sh
-recursive-include examples *.md *.pdf *.py *.svg *.txt
+recursive-include examples *.csv *.md *.pdf *.py *.svg *.txt
