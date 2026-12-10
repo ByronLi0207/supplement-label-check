@@ -35,11 +35,6 @@ supplement-label-check us label.txt --output-dir report
 ```text
 Checks with no matching text: 4. Checks with ambiguous matches: 0.
 See report/report.md or report/report.pdf for findings and manual checks.
-No matching text in the transcript:
-  US-IDENTITY: Statement of identity
-  US-NET-QUANTITY: Net quantity of contents
-  US-SERVING-SIZE: Serving size
-  US-ADVERSE-EVENT-CONTACT: Domestic serious adverse event contact
 ```
 
 The two reports give the status of each check, the matching lines, and the source.
@@ -49,7 +44,8 @@ More sample labels and their reports are in [examples/](examples/).
 
 ## More commands
 
-Run these commands from the root of a clone after installation.
+Run these commands from the root of a clone after installation. Use a fresh output directory for each run.
+Batch and spec commands exit with status `1` when they write findings that need follow-up.
 
 | Task | Command | Guide |
 | --- | --- | --- |

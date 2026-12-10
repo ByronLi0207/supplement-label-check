@@ -415,7 +415,6 @@ def difference_file(
         context = (
             f"**Proofs** {proof_file} · **Approved specs** {approved_file} · **Review list** {scope_file}\n\n"
             f"Supplement Label Check {_PACKAGE_VERSION}.\n\n"
-            "Use the SKU and artwork revision from the review list. "
             "Compare amounts per serving, capsule counts, and supplied numeric %DV.\n\n"
         )
         content = context.encode("utf-8") + content

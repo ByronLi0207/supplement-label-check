@@ -25,8 +25,6 @@ supplement-label-check us dsld-256020.txt --output-dir report
 ```text
 Checks with no matching text: 0. Checks with ambiguous matches: 1.
 See report/report.md or report/report.pdf for findings and manual checks.
-Found but ambiguous:
-  US-ADVERSE-EVENT-CONTACT: Domestic serious adverse event contact
 ```
 
 The Markdown report gives the counts and points to the contact line.

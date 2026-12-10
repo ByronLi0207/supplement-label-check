@@ -164,7 +164,7 @@ The default CSV gives ingredient IDs, artwork details, match columns, and source
 
 ### Check a weekly proof list
 
-Pass the proof export, the full approved master, and `--scope` with a UTF-8 CSV listing the proofs due that week. Use one row per `SKU` and `Artwork Rev`. Add `Supplier` and `Artwork File` to identify missing proofs in the report. The list defines the scope. Any dates in the export can stay as written.
+Pass the proof export, the full approved master, and `--scope` with a UTF-8 CSV listing the proofs due that week. Use one row per `SKU` and `Artwork Rev`. Add `Supplier` and `Artwork File` to identify missing proofs in the report. The list defines the scope.
 
 Proofs must match both keys in the list after trimming spaces. If the proof export has no revision, use `--artwork-register` with the register of proofs received. Approved specs match by SKU, or by SKU and artwork revision if the master has an `Artwork Rev` column. Add `Approved Spec ID` to the master to carry its spec number into the report. The proof and master may also use `Bottle Count` for the number of capsules.
 

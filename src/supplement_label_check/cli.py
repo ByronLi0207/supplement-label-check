@@ -241,24 +241,16 @@ def main(argv=None) -> int:
     except (OSError, ValueError) as error:
         print(f"Error: {error}", file=sys.stderr)
         return 2
-    missing = [finding for finding in report.findings if finding.status == "missing"]
-    ambiguous = [finding for finding in report.findings if finding.status == "review" and finding.line_ranges]
+    missing = sum(finding.status == "missing" for finding in report.findings)
+    ambiguous = sum(finding.status == "review" and bool(finding.line_ranges) for finding in report.findings)
     mismatch = report.serving_dose_mismatch
     dose_summary = " Serving size and directions conflicts: 1." if mismatch else ""
     if report.serving_dose_divided_daily:
         dose_summary = f" {DIVIDED_DAILY_NOTICE}"
-    print(f"Checks with no matching text: {len(missing)}. Checks with ambiguous matches: {len(ambiguous)}.{dose_summary}")
+    print(f"Checks with no matching text: {missing}. Checks with ambiguous matches: {ambiguous}.{dose_summary}")
     print(f"See {args.output_dir / 'report.md'} or {args.output_dir / 'report.pdf'} for findings and manual checks.")
     if args.details and mismatch:
         for field, evidence in mismatch.entries():
             print(evidence_heading(EVIDENCE_LABELS[field], evidence.lines))
             print(evidence.text)
-    for title, findings in (
-        ("No matching text in the transcript:", missing),
-        ("Found but ambiguous:", ambiguous),
-    ):
-        if findings:
-            print(title)
-            for finding in findings:
-                print(f"  {finding.rule.id}: {finding.rule.title}")
     return 0

@@ -261,6 +261,7 @@ def test_weekly_scope_matches_versioned_specs_and_writes_only_markdown(tmp_path)
     report = out.read_text(encoding="utf-8")
     assert all(name in report.split("|")[0] for name in ("proof.csv", "approved.csv", "week.csv"))
     assert "Supplement Label Check " in report.split("|")[0]
+    assert "\n\nCompare amounts per serving, capsule counts, and supplied numeric %DV.\n\n" in report
     assert "Proof and approved values are in percent." in report
     assert "| Supplier |" not in report and "Match By" not in report
     assert "01 Iron (%DV) | %DV differs | 30 | 20 |" in report

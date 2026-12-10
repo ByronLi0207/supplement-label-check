@@ -24,22 +24,21 @@ def run_cli(market, label, output, *options):
     )
 
 
-@pytest.mark.parametrize(("example", "missing", "ambiguous", "heading"), [
-    ("us-gaps", 4, 0, "No matching text in the transcript:"),
-    ("us-ambiguous", 0, 1, "Found but ambiguous:"),
+@pytest.mark.parametrize(("example", "missing", "ambiguous"), [
+    ("us-gaps", 4, 0),
+    ("us-ambiguous", 0, 1),
 ])
-def test_cli_summarizes_transcript_findings_and_points_to_reports(tmp_path, example, missing, ambiguous, heading):
+def test_cli_summarizes_transcript_findings_and_points_to_reports(tmp_path, example, missing, ambiguous):
     label = ROOT / "examples" / "inputs" / f"{example}.txt"
     output = tmp_path / "reports"
 
     run = run_cli("us", label, output)
 
     assert run.returncode == 0, run.stderr
-    lines = run.stdout.splitlines()
-    assert lines[0] == f"Checks with no matching text: {missing}. Checks with ambiguous matches: {ambiguous}."
-    assert str(output / "report.md") in lines[1] and str(output / "report.pdf") in lines[1]
-    assert lines[2] == heading
-    assert "US-SERVING-SIZE: Serving size" in run.stdout
+    assert run.stdout.splitlines() == [
+        f"Checks with no matching text: {missing}. Checks with ambiguous matches: {ambiguous}.",
+        f"See {output / 'report.md'} or {output / 'report.pdf'} for findings and manual checks.",
+    ]
 
 
 @pytest.mark.parametrize(("market", "rules"), [("ca", canada.RULES), ("us", us.RULES)])
