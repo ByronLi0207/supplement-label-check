@@ -1,8 +1,7 @@
 # supplement-label-check
 
-This tool is for people who review US dietary supplement or Canadian natural health product labels. It checks for required elements in a draft transcript and shows what still needs review. It runs offline and points to the matching lines and official sources.
-
-This is a self-checking aid. It gives no legal or regulatory advice and cannot show that a label complies.
+This tool is for people who review US dietary supplement or Canadian natural health product labels.
+It checks a draft transcript offline for required elements and shows what still needs review, with references to the matching lines and official sources.
 
 ## Install
 
@@ -12,9 +11,10 @@ Requires Python 3.9 or newer, Git, and an internet connection for installation. 
 pip install git+https://github.com/ByronLi0207/supplement-label-check
 ```
 
-## Use
+## Check one label
 
 Save the following example as `label.txt` in your current directory. Use UTF-8 plain text, up to 1 MiB per label.
+Choose a fresh output directory for each run.
 
 ```text
 Ternwick Magnesium
@@ -42,93 +42,48 @@ No matching text in the transcript:
   US-ADVERSE-EVENT-CONTACT: Domestic serious adverse event contact
 ```
 
-Use `ca` instead of `us` for a Canadian label. English and French text can appear on the same label. Choose a fresh output directory for each run. The command exits with status `0` when both reports are written, even if there are missing cues.
-
-The two reports give the status of each check, the matching lines, and the source. See the [Markdown report](examples/reports/us-gaps.md) or [PDF report](examples/reports/us-gaps.pdf) for this label.
+The four items listed have no matching text in the transcript.
+The two reports give the status of each check, the matching lines, and the source.
+See the [Markdown report](examples/reports/us-gaps.md) or [PDF report](examples/reports/us-gaps.pdf) for this label.
 
 More sample labels and their reports are in [examples/](examples/).
 
-## Batch checks
+## More commands
 
-List label transcripts in a UTF-8 CSV with `market` (`us` or `ca`) and `label` columns. Relative label paths start from the CSV's directory. Use optional `sku` and `revision` columns to identify each draft. A `version` column can also supply the revision.
+Run commands that use `examples/` from the root of a clone.
 
-Headers are case-insensitive. Blank rows are ignored. Quote fields containing commas. If you include extra columns, keep each row the same width as the header and leave unused cells empty.
+| Task | Command | Guide |
+| --- | --- | --- |
+| Check a Canadian label | `supplement-label-check ca examples/inputs/ca-gaps.txt --output-dir demo/ca-gaps` | [Canadian label](docs/guide.md#check-a-canadian-label) |
+| Check a US label from the examples | `supplement-label-check us examples/inputs/us-gaps.txt --output-dir demo/us-gaps` | [US sample label](docs/guide.md#check-a-us-sample-label) |
+| Check a bilingual Canadian label | `python examples/bilingual_label.py demo/ca-bilingual/label.txt`<br>`supplement-label-check ca demo/ca-bilingual/label.txt --output-dir demo/ca-bilingual` | [Bilingual example](docs/guide.md#bilingual-canadian-walkthrough) |
+| Check an unclear US serving size | `supplement-label-check us examples/inputs/us-ambiguous.txt --output-dir demo/us-ambiguous` | [Ambiguous serving size](docs/guide.md#ambiguous-us-serving-size) |
+| Check a list of labels | `supplement-label-check batch labels.csv --output-dir batch-report` | [Batch checks](docs/guide.md#check-a-list-of-labels) |
+| Show a serving size and directions conflict | `supplement-label-check us examples/inputs/us-serving-dose-mismatch.txt --output-dir dose-report --details` | [Serving size and directions](docs/guide.md#compare-the-serving-size-with-the-directions) |
+| Add a draft ID to reports | `supplement-label-check us label.txt --output-dir review-report --review-id draft-04` | [Review ID](docs/guide.md#add-a-review-id) |
 
-Save this example as `labels.csv` next to `label.txt`.
+## Input format
 
-```csv
-market,label,sku,revision
-us,label.txt,MAG-120,draft-04
-```
-
-```sh
-supplement-label-check batch labels.csv --output-dir batch-report
-```
-
-```text
-Labels checked: 1. Labels with missing text cues: 1. Labels with ambiguous matches: 0. Rows with errors: 0.
-See batch-report/summary.csv or batch-report/summary.json.
-```
-
-Start with `summary.csv` to sort by SKU, revision or issue. Both summaries list the ruleset revision, cue counts, missing and ambiguous rule IDs, and transcript line numbers when there is evidence. The `review` count includes `ambiguous`.
-
-Each row that fails validation or points to an unreadable transcript gets an error in both summaries. The other rows are still checked. An invalid header or CSV that cannot be parsed stops the batch.
-
-Batch exit status is `0` when all labels are checked and have no missing or ambiguous cues, `1` when findings need follow-up for either reason, and `2` on an input or output error. A failed row gives status `2` even when summaries were written.
-
-## Serving size and directions
-
-The check flags different fixed counts of tablets or capsules in the declared serving and the directions for one dose. It reads English and French wording and skips ranges and unclear doses.
-
-Run this synthetic example from the root of a cloned repository.
-
-```sh
-supplement-label-check us examples/inputs/us-serving-dose-mismatch.txt --output-dir dose-report --details
-```
-
-```text
-Checks with no matching text: 0. Checks with ambiguous matches: 0. Serving size and directions conflicts: 1.
-See dose-report/report.md or dose-report/report.pdf for findings and manual checks.
-Serving size (line 6):
-Serving Size 2 Capsules
-Directions (line 12):
-Directions: Adults take 3 capsules with a meal.
-```
-
-Both reports include the excerpts. Use `--details` to see them in the terminal. In a batch with a conflict, `issue_lines` lists `SERVING-DOSE-MISMATCH`, and `serving_dose_mismatch` gives both excerpts and their line numbers. The conflict is advisory.
-
-## What is checked
-
-| Market | Rules | Elements looked for in the text |
-| --- | ---: | --- |
-| United States | 17 | statement of identity, net quantity, Supplement Facts title, serving size, per-serving heading, adverse event contact |
-| Canada | 22 | product number, net amount, lot number, expiry date, medicinal ingredient quantity, directions and dose, non-medicinal ingredients, contact details, English and French information, recommended use |
-
-The remaining rules in each market are listed in the report as manual checks, because they cannot be decided from text: allergens, claims, Daily Values, risk information, placement on the package and similar.
-
-The US rules follow 21 CFR 101.36 and the FDA Dietary Supplement Labeling Guide. The Canadian rules follow the Natural Health Products Regulations and Health Canada's labelling guidance. Each report states the ruleset revision it used.
+- Use UTF-8 plain text, up to 1 MiB per label.
+- Put panel markers on their own lines and keep headings with their text.
+- Canadian transcripts can use English, French or both.
+- Use a UTF-8 CSV with `market` and `label` columns for a batch.
+- In a batch, label paths start from the CSV's directory.
 
 ## Limits
 
+- This is a self-checking aid. It gives no legal or regulatory advice and cannot show that a label complies.
 - Matching is by wording. Unusual phrasing can be missed, and a phrase can match in the wrong place, so read the matched lines.
 - A text file says nothing about type size, placement, legibility or the artwork.
 - The rules are a selection of federal requirements for a typical retail package. Product-specific, state and provincial rules are not covered.
 
-## More
-
-[docs/guide.md](docs/guide.md) has a bilingual Canadian example, an example of an ambiguous match, and notes on reading a report.
-
 ## Tests
 
-Clone the repository and run the checks in an activated virtual environment.
+Follow the [test setup](docs/guide.md#test-and-verify), then run `python -m pytest -q`.
 
-```sh
-git clone https://github.com/ByronLi0207/supplement-label-check
-cd supplement-label-check
-python -m pip install --upgrade pip
-pip install -e '.[dev]'
-python -m pytest -q
-```
+## Sources and license
+
+The US rules follow 21 CFR 101.36 and the FDA Dietary Supplement Labeling Guide. The Canadian rules follow the Natural Health Products Regulations and Health Canada's labelling guidance. Each report states the ruleset revision it used.
 
 MIT license.
 

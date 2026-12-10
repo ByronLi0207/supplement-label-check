@@ -1,12 +1,12 @@
 # Supplement Label Check guide
 
-Installation on Windows, the bilingual Canadian walkthrough, the ambiguous serving-size example, how to read a report, and scope.
+Installation, single label and batch checks, serving size and directions, and how to read the reports.
 
 ## Overview
 
 Supplement Label Check turns a plain-text Canadian natural health product or US dietary supplement label into a source-linked gap report in Markdown and PDF.
 
-Use it to organize a draft label review before handing the label and product records to a qualified reviewer. Each finding shows what to check and the official source and date consulted. The report includes line ranges for the first qualifying evidence when available. The checker runs locally after installation. It sends no label text across the network and does not copy label text into the reports.
+Use it to organize a draft label review before handing the label and product records to a qualified reviewer. Each finding shows what to check and the official source and date consulted. The report includes line ranges for the first qualifying evidence when available. The checker runs locally after installation and sends no label text across the network. When the serving size and directions conflict, the reports and batch summaries include both excerpts.
 
 The fictional US report finds the Amount Per Serving heading at line 4. It flags the Serving Size cue as missing so a reviewer can compare the directions with the original label. [Markdown report](../examples/reports/us-gaps.md) · [Full PDF](../examples/reports/us-gaps.pdf)
 
@@ -50,14 +50,33 @@ Store tightly closed.
 
 Canadian transcripts may use English, French or both. The checker recognizes slash (`/`) and vertical bar (`|`) separators in supported English/French heading pairs, in either language order. It treats ordinary and narrow nonbreaking spaces as horizontal spaces and recognizes Unicode next-line, line and paragraph separators as line breaks. For US transcripts, the first recognizable `Supplement Facts` section supplies the serving-size and amount-heading checks. Review any additional facts sections against the artwork.
 
+Run commands that use `examples/` from the root of a clone.
+
+### Check a Canadian label
+
+Use `ca` instead of `us` for a Canadian label. English and French text can appear on the same label. Choose a fresh output directory for each run. The command exits with status `0` when both reports are written, even if there are missing cues.
+
 ```sh
 supplement-label-check ca examples/inputs/ca-gaps.txt --output-dir demo/ca-gaps
+```
+
+### Check a US sample label
+
+```sh
 supplement-label-check us examples/inputs/us-gaps.txt --output-dir demo/us-gaps
 ```
 
 Each command writes `report.md` and `report.pdf` to its output directory. Use a separate output directory for each label. The CLI preserves any existing report files. A successful exit means that both reports were generated. Findings are in the reports.
 
+### Add a review ID
+
 Both formats show the installed tool version and the ruleset revision. To pair them with a transcript revision, add `--review-id draft-04` with a non-sensitive identifier. Use 1 to 32 ASCII letters, digits, hyphens or underscores, starting with a letter or digit.
+
+Use the [README example](../README.md#check-one-label) to create `label.txt`.
+
+```sh
+supplement-label-check us label.txt --output-dir review-report --review-id draft-04
+```
 
 ### Bilingual Canadian walkthrough
 
@@ -75,6 +94,56 @@ Line 6 of the fictional transcript gives the serving size as `1 g (500 mg)`. The
 ```sh
 supplement-label-check us examples/inputs/us-ambiguous.txt --output-dir demo/us-ambiguous
 ```
+
+## Check a list of labels
+
+List label transcripts in a UTF-8 CSV with `market` (`us` or `ca`) and `label` columns. Relative label paths start from the CSV's directory. Use optional `sku` and `revision` columns to identify each draft. A `version` column can also supply the revision.
+
+Headers are case-insensitive. Blank rows are ignored. Quote fields containing commas. If you include extra columns, keep each row the same width as the header and leave unused cells empty.
+
+Create `label.txt` from the [README example](../README.md#check-one-label).
+Save this example as `labels.csv` next to `label.txt`.
+
+```csv
+market,label,sku,revision
+us,label.txt,MAG-120,draft-04
+```
+
+```sh
+supplement-label-check batch labels.csv --output-dir batch-report
+```
+
+```text
+Labels checked: 1. Labels with missing text cues: 1. Labels with ambiguous matches: 0. Rows with errors: 0.
+See batch-report/summary.csv or batch-report/summary.json.
+```
+
+Start with `summary.csv` to sort by SKU, revision or issue. Both summaries list the ruleset revision, cue counts, missing and ambiguous rule IDs, and transcript line numbers when there is evidence. The `review` count includes `ambiguous`.
+
+Each row that fails validation or points to an unreadable transcript gets an error in both summaries. The other rows are still checked. An invalid header or CSV that cannot be parsed stops the batch.
+
+Batch exit status is `0` when all labels are checked and have no missing or ambiguous cues, `1` when findings need follow-up for either reason, and `2` on an input or output error. A failed row gives status `2` even when summaries were written.
+
+## Compare the serving size with the directions
+
+The check flags different fixed counts of tablets or capsules in the declared serving and the directions for one dose. It reads English and French wording and skips ranges and unclear doses.
+
+Run this synthetic example from the root of a cloned repository.
+
+```sh
+supplement-label-check us examples/inputs/us-serving-dose-mismatch.txt --output-dir dose-report --details
+```
+
+```text
+Checks with no matching text: 0. Checks with ambiguous matches: 0. Serving size and directions conflicts: 1.
+See dose-report/report.md or dose-report/report.pdf for findings and manual checks.
+Serving size (line 6):
+Serving Size 2 Capsules
+Directions (line 12):
+Directions: Adults take 3 capsules with a meal.
+```
+
+Both reports include the excerpts. Use `--details` to see them in the terminal. In a batch with a conflict, `issue_lines` lists `SERVING-DOSE-MISMATCH`, and `serving_dose_mismatch` gives both excerpts and their line numbers. The conflict is advisory.
 
 ## Example results
 
@@ -109,6 +178,15 @@ These transcript lines are the source of the US example above. Line numbers are 
 
 The reviewer can use the line 4 reference to locate the panel and compare the serving size and per-serving amounts with the original artwork and product directions. `First cue match` identifies qualifying evidence. `Partial cue evidence` identifies a matching part of a missing cue, and `Evidence for manual review` points to uncertain or conflicting context. In the complete Canadian example, the ingredient heading and its quantity span lines 10–11. Send the report, transcript and original artwork together to support that review. [US serving size finding](../examples/reports/us-gaps.md#rule-us-serving-size)
 
+## What is checked
+
+| Market | Rules | Elements looked for in the text |
+| --- | ---: | --- |
+| United States | 17 | statement of identity, net quantity, Supplement Facts title, serving size, per-serving heading, adverse event contact |
+| Canada | 22 | product number, net amount, lot number, expiry date, medicinal ingredient quantity, directions and dose, non-medicinal ingredients, contact details, English and French information, recommended use |
+
+The remaining rules in each market are listed in the report as manual checks, because they cannot be decided from text: allergens, claims, Daily Values, risk information, placement on the package and similar.
+
 ## Scope and limits
 
 This tool supports self-checking and provides no legal or regulatory advice. A qualified person should review the product and original label before market launch. A report cannot establish compliance. Matching is heuristic and can miss alternate wording or match a cue in the wrong context. A text transcript cannot demonstrate artwork placement, formatting, legibility, factual accuracy or authorization. The checklist covers selected federal requirements and cannot assess every product-specific, state or provincial requirement.
@@ -118,6 +196,15 @@ This tool supports self-checking and provides no legal or regulatory advice. A q
 
 ## Test and verify
 
+Clone the repository and run the checks in an activated virtual environment.
+
+```sh
+git clone https://github.com/ByronLi0207/supplement-label-check
+cd supplement-label-check
+```
+
+Follow the [virtual environment setup](#installation).
+
 With the virtual environment active, upgrade pip before installing the development dependencies. Older pip versions bundled with Python 3.9 can fail to install this project in editable mode.
 
 ```sh
@@ -125,3 +212,5 @@ python -m pip install --upgrade pip
 python -m pip install -e '.[dev]'
 python -m pytest -q
 ```
+
+In the activated environment, `pip install -e '.[dev]'` also installs the development dependencies.
