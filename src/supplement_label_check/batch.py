@@ -147,7 +147,7 @@ def correction_rows(
         excerpts = ["\n".join(transcript_lines[first - 1:last]) for first, last in ranges]
         issues.append({
             "SKU": row.sku, "Revision": row.revision, "Supplier": row.supplier,
-            "Artwork File": row.artwork_file, "Label": row.label,
+            "Artwork File": row.artwork_file, "Label": "" if row.artwork_file.strip() else row.label,
             "Rule": rule, "Problem": problem, "Label Lines": locations,
             "Label Text": "\n".join(excerpts) if excerpts else "No matching text",
         })

@@ -43,7 +43,7 @@ Checks with no matching text: 4. Checks with ambiguous matches: 0.
 See report/report.md or report/report.pdf for findings and manual checks.
 ```
 
-Both reports show findings, matching lines and sources. [Markdown](examples/reports/us-gaps.md) · [PDF](examples/reports/us-gaps.pdf)
+Both reports show findings, matching lines and sources: see the [Markdown](examples/reports/us-gaps.md) and [PDF](examples/reports/us-gaps.pdf) examples.
 
 More sample labels and their reports are in [examples/](examples/).
 
@@ -55,7 +55,7 @@ After installation, run the sample commands from the root of a clone.
 | --- | --- |
 | [Check a Canadian label](docs/guide.md#check-a-canadian-label) | `supplement-label-check ca examples/inputs/ca-gaps.txt --output-dir demo/ca-gaps` |
 | [Check a list of labels](docs/guide.md#check-a-list-of-labels) | `supplement-label-check batch examples/batch.csv --output-dir batch-report` |
-| [Compare a proof with approved specs](docs/guide.md#compare-a-proof-with-approved-specs) | `supplement-label-check compare-specs examples/spec-draft.csv examples/spec-approved.csv --output-dir spec-report` |
+| [Compare a proof with approved specs](docs/guide.md#compare-a-proof-with-approved-specs) (or [a weekly proof list](docs/guide.md#check-a-weekly-proof-list)) | `supplement-label-check compare-specs examples/spec-draft.csv examples/spec-approved.csv --output-dir spec-report` |
 | [Make a correction list](docs/guide.md#make-a-correction-list) | `supplement-label-check batch examples/artwork-list.csv --output-dir fixes --corrections` |
 | [Check serving size and directions](docs/guide.md#compare-the-serving-size-with-the-directions) | `supplement-label-check us examples/inputs/us-serving-dose-mismatch.txt --output-dir dose` |
 | [Check an NIH label record](docs/case-dsld.md) | Download one record from the NIH label database, lay it out as text with `jq`, then run `supplement-label-check us` (steps in the case page) |

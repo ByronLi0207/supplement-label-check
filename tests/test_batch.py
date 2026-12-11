@@ -51,11 +51,19 @@ def test_example_batch_matches_independent_single_label_reports(tmp_path):
     with (output / "summary.csv").open(encoding="utf-8-sig", newline="") as stream:
         csv_rows = list(csv.DictReader(stream))
 
-    names = ("us-complete", "ca-complete", "us-ambiguous", "us-gaps")
-    assert len(summary["labels"]) == len(csv_rows) == len(names)
-    for line, (name, json_row, csv_row) in enumerate(zip(names, summary["labels"], csv_rows), start=2):
+    examples = (
+        ("us-complete", "DEMO-21", "R01"), ("ca-complete", "DEMO-22", "R02"),
+        ("us-ambiguous", "DEMO-23", "R01"), ("us-gaps", "DEMO-24", "R03"),
+    )
+    assert len(summary["labels"]) == len(csv_rows) == len(examples)
+    for line, ((name, sku, artwork_rev), json_row, csv_row) in enumerate(
+        zip(examples, summary["labels"], csv_rows), start=2,
+    ):
         revision, counts = snapshot_counts(name)
-        expected = {"manifest_line": line, "market": name[:2], "label": f"inputs/{name}.txt", **counts}
+        expected = {
+            "manifest_line": line, "market": name[:2], "label": f"inputs/{name}.txt",
+            "sku": sku, "revision": artwork_rev, **counts,
+        }
         assert summary["ruleset_revision"] == revision
         assert {key: json_row[key] for key in expected} == expected
         assert csv_row.pop("ruleset_revision") == revision

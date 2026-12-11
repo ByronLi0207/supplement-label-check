@@ -120,7 +120,7 @@ See demo/us-ambiguous/report.md or demo/us-ambiguous/report.pdf for findings and
 
 ## Check a list of labels
 
-Use the [sample batch CSV](../examples/batch.csv) and its example transcripts from the root of a clone.
+Use the [sample batch CSV](../examples/batch.csv) and its example transcripts from the root of a clone. Each sample row has a SKU and revision.
 List label transcripts in a UTF-8 CSV with `market` (`us` or `ca`) and `label` columns. Relative label paths start from the CSV's directory. Quote paths with leading spaces to preserve them. Use optional `sku` and `revision` columns to identify each draft. A `version` column can also supply the revision. If both `revision` and `version` contain values, they must match. A field containing only whitespace counts as empty.
 
 Headers are case-insensitive. Blank rows are ignored. Quote fields containing commas. If you include extra columns, keep each row the same width as the header and leave unused cells empty.
@@ -154,17 +154,13 @@ Corrections found: 1. Labels checked: 1.
 See fixes/corrections.csv.
 ```
 
-The row for `DEMO-31`, revision `R03`, names `DEMO-31_R03.pdf` and quotes transcript lines `6, 12`. Check the approved dose before changing either line. A missing cue with no source line reads `No matching text`.
+The CSV identifies `DEMO-31`, revision `R03`, by its `Artwork File`, `DEMO-31_R03.pdf`, and quotes transcript lines `6, 12`. Check the approved dose before changing either line. A missing cue with no source line reads `No matching text`.
 
-Use the default CSV to filter by supplier or rule. Use `--format markdown` to write a shorter review table in `corrections.md`. Populated CSV reports omit columns with no values. The command exits with `0` for an empty list, `1` when there are corrections, and `2` if an input or output fails. Fix any input errors and rerun to get the full list.
+Use the default CSV to filter by supplier or rule. A correction row uses the transcript path in `Label` only when its `Artwork File` is blank. Fill in `Artwork File` for every proof and filter to the recipient's rows before sharing. Use `--format markdown` to write a shorter review table in `corrections.md`. For a Markdown handoff, run one list per supplier.
+
+Populated CSV reports omit columns with no values. The command exits with `0` for an empty list, `1` when there are corrections, and `2` if an input or output fails. Fix any input errors and rerun to get the full list.
 
 ## Compare a proof with approved specs
-
-Run `supplement-label-check compare-specs --help` to see the required CSVs and available options. The help includes this description.
-
-```text
-Compare proof amounts and capsule counts with approved specs.
-```
 
 Use the [sample proof](../examples/spec-draft.csv) and [approved specs](../examples/spec-approved.csv) from the root of a clone.
 Use two UTF-8 CSVs for the same run. Both need `SKU`, `Ingredient ID`, `Amount per Serving`, `Unit`, and `Net Contents (capsules)`. Include `Ingredient` for the ingredient name. Each SKU and revision can have several ingredients. Enter the capsule count once or repeat the same number on its ingredient rows.

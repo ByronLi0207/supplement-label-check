@@ -28,7 +28,7 @@ def test_batch_corrections_writes_one_csv_with_artwork_and_source_text(tmp_path,
         [row] = list(csv.DictReader(file))
     assert row == {
         "SKU": "0007", "Revision": "R03", "Supplier": "'=1+1",
-        "Artwork File": "0007_R03.pdf", "Label": "proof.txt",
+        "Artwork File": "0007_R03.pdf",
         "Rule": "SERVING-DOSE-MISMATCH", "Problem": "Serving size and directions conflict",
         "Label Lines": "6, 12",
         "Label Text": "Serving Size 2 Capsules\nDirections: Adults take 3 capsules with a meal.",
@@ -85,6 +85,22 @@ def test_batch_corrections_omits_empty_columns_but_keeps_transcript_path(tmp_pat
     assert markdown[0] == "**Label** proof.txt"
     assert markdown[2] == "| Problem | Label Text |"
     assert len(markdown[4:]) == 4
+
+
+def test_batch_corrections_csv_uses_transcript_only_for_missing_artwork(tmp_path):
+    transcript = (EXAMPLES / "us-serving-dose-mismatch.txt").read_bytes()
+    (tmp_path / "draft-a.txt").write_bytes(transcript)
+    (tmp_path / "draft-b.txt").write_bytes(transcript)
+    label_list = tmp_path / "labels.csv"
+    label_list.write_text(
+        'Market,Label,Artwork File\nUS,draft-a.txt,A_R01.pdf\nUS,draft-b.txt," "\n',
+        encoding="utf-8",
+    )
+    out = tmp_path / "out"
+    assert main(["batch", str(label_list), "--output-dir", str(out), "--corrections"]) == 1
+    with (out / "corrections.csv").open(encoding="utf-8-sig", newline="") as file:
+        rows = list(csv.DictReader(file))
+    assert [row["Label"] for row in rows] == ["", "draft-b.txt"]
 
 
 def test_batch_corrections_does_not_write_an_incomplete_table(tmp_path, capsys):

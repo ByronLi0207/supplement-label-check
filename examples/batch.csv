@@ -1,5 +1,5 @@
-Market,Label
-US,inputs/us-complete.txt
-CA,inputs/ca-complete.txt
-US,inputs/us-ambiguous.txt
-US,inputs/us-gaps.txt
+Market,Label,SKU,Revision
+US,inputs/us-complete.txt,DEMO-21,R01
+CA,inputs/ca-complete.txt,DEMO-22,R02
+US,inputs/us-ambiguous.txt,DEMO-23,R01
+US,inputs/us-gaps.txt,DEMO-24,R03

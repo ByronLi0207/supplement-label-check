@@ -26,7 +26,7 @@ def test_correction_rows_keep_artwork_ids_and_exact_cue_text(tmp_path):
 
     assert issue == {
         "SKU": "0012", "Revision": "R03", "Supplier": "Supplier Demo",
-        "Artwork File": "0012_R03.pdf", "Label": "ambiguous.txt",
+        "Artwork File": "0012_R03.pdf", "Label": "",
         "Rule": "US-SERVING-SIZE", "Problem": "Ambiguous text cue for Serving size",
         "Label Lines": "6", "Label Text": "Serving\u00a0Size 1 g (500 mg)",
     }
