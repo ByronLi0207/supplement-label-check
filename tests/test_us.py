@@ -4,7 +4,7 @@ from time import perf_counter
 import pytest
 
 from supplement_label_check.rules import evaluate
-from supplement_label_check.us import RULES
+from supplement_label_check.us import RULES, evaluate_transcript
 
 
 INPUT_DIR = Path(__file__).resolve().parents[1] / "examples" / "inputs"
@@ -35,6 +35,50 @@ def test_us_example_flags_missing_baseline_cues():
     }
     assert results["US-FACTS-TITLE"] == "present"
     assert results["US-FACTS-EXEMPTIONS"] == "review"
+
+
+def test_us_screens_iron_warning_and_claim_text():
+    text = (
+        "Iron and Ashwagandha Dietary Supplement\n"
+        "60 Capsules\n"
+        "Clinically proven to cure anxiety and insomnia.\n"
+        "Supports normal energy metabolism.\n"
+        "Supplement Facts\n"
+        "Serving Size: 2 Capsules\n"
+        "Amount Per Serving\n"
+        "Iron (as ferrous bisglycinate) 18 mg 100%\n"
+        "Ashwagandha root extract 300 mg\n"
+        "Directions: Take 3 capsules daily\n"
+        "Keep out of reach of children.\n"
+    )
+    findings = {finding.rule.id: (finding.status, finding.line_ranges) for finding in evaluate_transcript(text)}
+    assert {key: findings.get(key) for key in (
+        "US-IRON-WARNING", "US-STRUCTURE-FUNCTION-DISCLAIMER", "US-DISEASE-CLAIM",
+    )} == {
+        "US-IRON-WARNING": ("missing", ((8, 8),)),
+        "US-STRUCTURE-FUNCTION-DISCLAIMER": ("missing", ((4, 4),)),
+        "US-DISEASE-CLAIM": ("review", ((3, 3),)),
+    }
+
+    complete = text.replace("Clinically proven to cure anxiety and insomnia.\n", "").replace(
+        "energy metabolism.\n",
+        "energy metabolism. This statement has not been evaluated by the Food and Drug Administration.\n"
+        "This product is not intended to diagnose, treat, cure, or prevent any disease.\n",
+    ).replace(
+        "Keep out of reach of children.",
+        "WARNING: Accidental overdose of iron-containing products is a leading cause of fatal poisoning "
+        "in children under 6. Keep this product out of reach of children.\n"
+        "In case of accidental overdose, call a doctor or poison control center immediately.",
+    )
+    findings = {finding.rule.id: finding.status for finding in evaluate_transcript(complete)}
+    assert findings["US-IRON-WARNING"] == "present"
+    assert "US-STRUCTURE-FUNCTION-DISCLAIMER" not in findings
+    assert "US-DISEASE-CLAIM" not in findings
+
+    claims = "Do not use if seal is broken\nTreats diabetes.\nMay help maintain healthy energy."
+    findings = {finding.rule.id: finding.line_ranges for finding in evaluate_transcript(claims)}
+    assert findings["US-DISEASE-CLAIM"] == ((2, 2),)
+    assert findings["US-STRUCTURE-FUNCTION-DISCLAIMER"] == ((3, 3),)
 
 
 def test_dsld_vegetable_capsule_net_quantity():

@@ -51,6 +51,7 @@ class Report:
     review_id: Optional[str] = None
     serving_dose_mismatch: Optional[ServingDoseMismatch] = None
     serving_dose_divided_daily: bool = False
+    artwork_source: Optional[str] = None
 
     def summary(self) -> tuple[str, ...]:
         return tuple(
@@ -122,6 +123,8 @@ def markdown_report(report: Report) -> str:
     ]
     if report.review_id is not None:
         lines.extend((f"Review ID: `{report.review_id}`", ""))
+    if report.artwork_source:
+        lines.extend((report.artwork_source.replace("_", r"\_"), ""))
     lines.extend((" | ".join(report.summary()), "", report.review_breakdown(), ""))
     if report.serving_dose_mismatch:
         lines.extend((f"## {MISMATCH_TITLE}", ""))
@@ -232,6 +235,8 @@ def pdf_report(report: Report) -> bytes:
     ]
     if report.review_id is not None:
         story.append(Paragraph(f"Review ID: {escape(report.review_id)}", source_style))
+    if report.artwork_source:
+        story.append(Paragraph(escape(report.artwork_source), source_style))
     guide = " &middot; ".join(f"<b>{escape(label)}</b>. {escape(detail)}" for label, detail in STATUS.values())
     story.extend((
         Paragraph("<b>" + escape(" | ".join(report.summary())) + "</b>", source_style),

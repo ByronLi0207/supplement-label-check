@@ -220,6 +220,51 @@ _AMOUNT_HEADING = re.compile(
     rf"(?:{_COLUMN_SEPARATOR}{_DV_COLUMN}[ \t]*[*†‡]?)?[ \t]*(?=$|[;|])",
     _LINE_FLAGS,
 )
+_IRON_ROW = re.compile(
+    rf"{_ROW_START}iron\b(?:[ \t]*\([^\n;|]*\))?[ \t]*[:|;]?[ \t]*(?:\n[ \t]*)?"
+    rf"{_QUANTITY}[ \t]*(?:{_SMALL_WEIGHT}|g|grams?)\b",
+    _LINE_FLAGS,
+)
+_SOLID_ORAL_FORMS = frozenset({"tablet", "capsule", "caplet", "softgel", "gummy", "chew", "lozenge"})
+_IRON_WARNING = re.compile(
+    r"\bwarning\s*:?\s*accidental\s+overdose\s+of\s+iron[-\s]+containing\s+products\b"
+    r"[^.!?;|]*\bfatal\s+poisoning\s+in\s+children\s+under\s+(?:6|six)\.?\s+"
+    r"keep\s+this\s+product\s+out\s+of\s+(?:the\s+)?reach\s+of\s+children\.?\s+"
+    r"in\s+case\s+of\s+accidental\s+overdose,?\s+call\s+a\s+doctor\s+or\s+"
+    r"poison\s+control\s+center\s+immediately\b",
+    re.IGNORECASE,
+)
+_CLAIM_MODIFIERS = r"(?:\s+[^\W\d_]+(?:[-'’][^\W\d_]+)*)"
+_STRUCTURE_FUNCTION_CLAIM = re.compile(
+    r"\b(?:helps?\s+)?(?:supports?|maintains?|promotes?|enhances?|builds?)\b"
+    rf"{_CLAIM_MODIFIERS}{{0,5}}?\s+"
+    r"(?:bones?|joints?|skin|hair|nails|sleep|relaxation|mood|memory|focus|digestion|immunity|"
+    r"bowel\s+regularity|cell\s+integrity|immune\s+(?:health|system|function)|"
+    r"(?:heart|bone|joint|muscle|digestive|cognitive|gut)\s+(?:health|function)|"
+    r"energy(?:\s+(?:levels|metabolism|production))?|stress\s+response|blood\s+sugar|cholesterol|well[-\s]being)\b",
+    re.IGNORECASE,
+)
+_STRUCTURE_FUNCTION_DISCLAIMER = re.compile(
+    r"\b(?:this\s+statement\s+has|these\s+statements\s+have)\s+not\s+been\s+evaluated\s+"
+    r"by\s+the\s+food\s+and\s+drug\s+administration\s*\.\s*"
+    r"this\s+product\s+is\s+not\s+intended\s+to\s+diagnose\s*,\s*treat\s*,\s*cure\s*,?\s+"
+    r"or\s+prevent\s+any\s+disease\b",
+    re.IGNORECASE,
+)
+_DISEASE_CLAIM = re.compile(
+    r"\b(?:diagnos(?:e|es|ing)|mitigat(?:e|es|ing)|treat(?:s|ing)?|cur(?:e|es|ing)|prevent(?:s|ing)?)\b"
+    rf"{_CLAIM_MODIFIERS}{{0,6}}?\s+"
+    r"(?:diseases?|anxiety|insomnia|depression|arthritis|diabetes|asthma|hypertension|high\s+blood\s+pressure|"
+    r"cancers?|migraines?|influenza|flu|common\s+colds?|infections?|osteoporosis|eczema)\b",
+    re.IGNORECASE,
+)
+_NEGATED_CLAIM = re.compile(
+    r"\b(?:not|never|cannot|(?:don|doesn|can|won)['’]t)\s+"
+    r"(?:(?:intended\s+(?:to|for)|(?:clinically\s+)?(?:proven|shown)\s+to|to|for)\s+)?"
+    r"(?:(?:diagnose|mitigate|treat|cure|prevent)\s*(?:,|\bor\b|\band\b)\s*)*"
+    r"(?:(?:and|or)\s+)?$",
+    re.IGNORECASE,
+)
 _STATE = (
     r"(?:AL|AK|AZ|AR|CA|CO|CT|DE|DC|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|"
     r"MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|"
@@ -507,6 +552,44 @@ def _match_amount_heading(text: str) -> tuple[str, tuple[tuple[int, int], ...]]:
     for _, span in _facts_matches(text, _AMOUNT_HEADING):
         return "present", (span,)
     return "missing", ()
+
+
+def _match_iron_warning(text: str) -> tuple[str, tuple[Span, ...]]:
+    iron = next((span for _, span in _facts_matches(text, _IRON_ROW)), None)
+    if iron is None:
+        return "review", ()
+
+    forms = {
+        _count_serving_unit(unit)
+        for match, _ in _facts_matches(text, _SERVING_SIZE)
+        for unit in (match["serving_unit"], match["secondary_unit"])
+        if unit
+    }
+    if forms.isdisjoint(_SOLID_ORAL_FORMS):
+        status, package = _net_quantity_cue(text)
+        if status != "present" or _count_serving_unit(package["primary_unit"]) not in _SOLID_ORAL_FORMS:
+            return "review", ()
+
+    warning = _IRON_WARNING.search(text)
+    return ("present", (warning.span(),)) if warning else ("missing", (iron,))
+
+
+def _match_structure_function_disclaimer(text: str) -> tuple[str, tuple[Span, ...]]:
+    if _STRUCTURE_FUNCTION_DISCLAIMER.search(text):
+        return "review", ()
+    claims = _claim_spans(text, _STRUCTURE_FUNCTION_CLAIM)
+    return ("missing", claims) if claims else ("review", ())
+
+
+def _match_disease_claim(text: str) -> tuple[str, tuple[Span, ...]]:
+    return "review", _claim_spans(text, _DISEASE_CLAIM)
+
+
+def _claim_spans(text: str, pattern: re.Pattern) -> tuple[Span, ...]:
+    return tuple(
+        match.span() for match in pattern.finditer(text)
+        if not _NEGATED_CLAIM.search(text[max(0, match.start() - 120):match.start()])
+    )
 
 
 def _contact_key(match: re.Match) -> tuple[str, str]:
@@ -797,6 +880,9 @@ RULES = (
         "If the supplement is a solid oral dosage form containing iron or iron salts as an iron source, "
         "check the required warning wording and placement on the applicable packaging.",
         (_cfr("101.17", "(e)"),),
+        matcher=_match_iron_warning,
+        context="The text check uses a quantified iron row in Supplement Facts and a recognized solid oral form. "
+        "Check the wording, prominence and box on the applicable packaging and labeling.",
         manual_group="Claims and records",
     ),
     Rule(
@@ -837,6 +923,26 @@ RULES = (
 )
 
 
+_CLAIM_CUE_RULES = (
+    Rule(
+        "US-STRUCTURE-FUNCTION-DISCLAIMER",
+        "Structure/function disclaimer text",
+        "The transcript has possible structure/function wording without the full FDA disclaimer text.",
+        (_cfr("101.93", "(b)-(f)"),),
+        matcher=_match_structure_function_disclaimer,
+        context="Confirm claim classification and check disclaimer placement, linkage and type size on the artwork.",
+    ),
+    Rule(
+        "US-DISEASE-CLAIM",
+        "Possible disease claim",
+        "Review wording that pairs an action such as treat, cure, or prevent with a disease or condition term.",
+        (_cfr("101.93", "(f)-(g)"),),
+        matcher=_match_disease_claim,
+        context="Confirm the wording in context and check whether the product qualifies for any authorized health claim.",
+    ),
+)
+
+
 _FACTS_ROW_RULES = frozenset({"US-SERVING-SIZE", "US-AMOUNT-HEADING"})
 _FACTS_IMAGE_RULE = Rule(
     "US-FACTS-IMAGE",
@@ -849,6 +955,7 @@ _FACTS_IMAGE_RULE = Rule(
 
 def evaluate_transcript(text: str) -> tuple[Finding, ...]:
     findings = evaluate(text, RULES)
+    findings += tuple(finding for finding in evaluate(text, _CLAIM_CUE_RULES) if finding.line_ranges)
     if any(finding.rule.id in _FACTS_ROW_RULES and finding.status != "missing" for finding in findings):
         return findings
     if not any(_FACTS_IMAGE_HEADING.fullmatch(line) for line in text.splitlines()):

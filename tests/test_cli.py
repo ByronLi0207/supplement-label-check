@@ -1,3 +1,4 @@
+import csv
 from io import BytesIO
 from importlib.metadata import version
 from pathlib import Path
@@ -39,6 +40,53 @@ def test_cli_summarizes_transcript_findings_and_points_to_reports(tmp_path, exam
         f"Checks with no matching text: {missing}. Checks with ambiguous matches: {ambiguous}.",
         f"See {output / 'report.md'} or {output / 'report.pdf'} for findings and manual checks.",
     ]
+
+
+@pytest.mark.parametrize("extension", ["csv", "xlsx"])
+def test_cli_checks_artwork_export_using_selected_columns(tmp_path, extension):
+    label = tmp_path / f"artwork.{extension}"
+    output = tmp_path / "reports"
+    fields = [
+        ("Front Panel", "Iron + Ashwagandha"),
+        ("Front Panel", "Dietary Supplement"),
+        ("Front Panel", "60 Capsules"),
+        ("Supplement Facts", "Serving Size: 2 Capsules\nServings Per Container 30"),
+        ("Supplement Facts", "Amount Per Serving     % Daily Value"),
+        ("Supplement Facts", "Iron (as ferrous bisglycinate) 18 mg 100%"),
+        ("Directions", "Take 3 capsules daily."),
+    ]
+    irrelevant = ("Back Panel", "Take 2 capsules daily.", "DRAFT")
+    if extension == "csv":
+        panel, copy = "Panel Name", "Artwork Text"
+        with label.open("w", encoding="utf-8-sig", newline="") as stream:
+            writer = csv.writer(stream)
+            writer.writerow((panel, copy, "Revision"))
+            writer.writerows((area, words, irrelevant[2]) for area, words in fields)
+    else:
+        from openpyxl import Workbook
+
+        panel, copy = "panel", "text"
+        workbook = Workbook()
+        worksheet = workbook.active
+        worksheet.append(("Panel Name", "Artwork Text", "Revision", panel, copy))
+        fields.insert(3, ("Supplement Facts", "Supplement Facts"))
+        for field in fields:
+            worksheet.append(irrelevant + field)
+        workbook.save(label)
+
+    run = run_cli("us", label, output)
+
+    assert run.returncode == 0, run.stderr
+    columns = f"Artwork columns used were '{panel}' for panel and '{copy}' for text."
+    assert columns in run.stdout
+    assert "Serving size and directions conflicts: 1." in run.stdout
+    markdown = (output / "report.md").read_text(encoding="utf-8")
+    pdf_text = "\n".join(page.extract_text() for page in PdfReader(output / "report.pdf").pages)
+    for report in (markdown, pdf_text):
+        assert columns in report
+        assert "Serving Size: 2 Capsules" in report
+        assert "Take 3 capsules daily." in report
+        assert "Take 2 capsules daily." not in report
 
 
 @pytest.mark.parametrize("caption", ["Supplement Facts", "Supplement Facts-Vitamin D3 Softgels"])

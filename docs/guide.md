@@ -78,6 +78,30 @@ See demo/us-gaps/report.md or demo/us-gaps/report.pdf for findings and manual ch
 
 Each command writes `report.md` and `report.pdf` to the output folder. If either file already exists, the command stops with an error and leaves the existing reports in place. Choose a different folder. The command can succeed even when the reports show missing or unclear text. See [Exit codes for scripts](#exit-codes-for-scripts) if you run the tool from a script.
 
+### Check an artwork export
+
+Pass a CSV (UTF-8 or UTF-16 with a byte-order mark) or an XLSX file with one label field per row. The checker reads the first worksheet of an XLSX file, ignores extra columns, and names the columns it used in the terminal and both reports. Exact `panel` and `text` headings take precedence over aliases such as `Panel Name` and `Artwork Text`.
+
+Store panel names and label copy as text in XLSX files. Evidence line numbers refer to the assembled transcript, including any panel headings the checker adds.
+
+For US labels, the report calls out missing warning text when it recognizes iron in a solid oral supplement, missing DSHEA disclaimer text when it recognizes a structure/function claim, and wording that may be a disease claim. Use the cited evidence lines to check the wording and the original artwork. [Iron warnings, 21 CFR 101.17(e)](https://www.ecfr.gov/current/title-21/chapter-I/subchapter-B/part-101/subpart-A/section-101.17#p-101.17(e)), [Claims and disclaimers, 21 CFR 101.93](https://www.ecfr.gov/current/title-21/chapter-I/subchapter-B/part-101/subpart-F/section-101.93).
+
+```sh
+supplement-label-check us examples/inputs/us-iron-artwork.csv --output-dir demo/us-iron-artwork --details
+```
+
+```text
+Checks with no matching text: 2. Checks with ambiguous matches: 1. Serving size and directions conflicts: 1.
+Artwork columns used were 'Panel Name' for panel and 'Artwork Text' for text.
+See demo/us-iron-artwork/report.md or demo/us-iron-artwork/report.pdf for findings and manual checks.
+Serving size (line 9):
+Serving Size: 2 Capsules
+Directions (line 16):
+Directions: Take 3 capsules daily.
+```
+
+In `report.md`, `US-IRON-WARNING` points to line 12, `US-STRUCTURE-FUNCTION-DISCLAIMER` to line 5, and `US-DISEASE-CLAIM` to line 6.
+
 ### Add a review ID
 
 Use the [US gap transcript](../examples/inputs/us-gaps.txt) from the root of a clone.
@@ -364,7 +388,7 @@ All examples are fictional, including the Canadian product number (NPN). The com
 | --- | --- |
 | Cue found | The tool found matching text. Check the first match in context. |
 | Cue not found | The tool found no matching text for this check. Check the artwork, other wording, and whether the rule applies before editing the label. |
-| Manual review | The text was unclear, or you need the artwork, product records or details about where the product is sold to finish the check. |
+| Manual review | Check unclear text, potentially problematic claims, artwork, product records or details about where the product is sold. |
 
 The manual-review count includes unclear matches and routine checks. Use the links in these sections to open individual findings.
 
@@ -392,7 +416,7 @@ The US report finds the Amount Per Serving heading at line 4 and flags the missi
 
 | Market | Rules | Elements looked for in the text |
 | --- | ---: | --- |
-| United States | 17 | statement of identity, net quantity, Supplement Facts title, serving size, per-serving heading, adverse event contact |
+| United States | 17 plus conditional claim checks | statement of identity, net quantity, Supplement Facts title, serving size, per-serving heading, adverse event contact, iron warning and claim wording |
 | Canada | 22 | product number, net amount, lot number, expiry date, medicinal ingredient quantity, directions and dose, non-medicinal ingredients, contact details, English and French information, recommended use |
 
 The remaining rules in each market are listed in the report as manual checks, because they cannot be decided from text: allergens, claims, Daily Values, risk information, placement on the package and similar.

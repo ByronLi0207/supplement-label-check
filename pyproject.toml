@@ -11,7 +11,7 @@ requires-python = ">=3.9"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{name = "ByronLi0207"}]
-dependencies = ["reportlab==4.5.1"]
+dependencies = ["openpyxl>=3.1,<4", "reportlab==4.5.1"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8.4,<9", "pypdf>=6,<7"]

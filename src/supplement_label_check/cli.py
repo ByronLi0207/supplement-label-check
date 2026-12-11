@@ -8,7 +8,7 @@ import re
 import sys
 from typing import Optional
 
-from . import batch, canada, specs, us
+from . import artwork, batch, canada, specs, us
 from .reports import Report, markdown_report, pdf_report
 from .rules import evaluate
 from .serving_dose import DIVIDED_DAILY_NOTICE, EVIDENCE_LABELS, compare_serving_dose, evidence_heading
@@ -53,6 +53,10 @@ def _read_transcript(path: Path) -> str:
         prefix = error.object[:error.start].decode("utf-8")
         position = _transcript_position(prefix)
         raise TranscriptError(f"{position}: invalid UTF-8. Save the transcript as UTF-8 plain text.") from error
+    return _validate_transcript(text)
+
+
+def _validate_transcript(text: str) -> str:
     control = re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", text)
     if control:
         position = _transcript_position(text[:control.start()])
@@ -64,13 +68,16 @@ def _read_transcript(path: Path) -> str:
     return text
 
 
-def _check_text(market: str, text: str, review_id: Optional[str] = None) -> Report:
+def _check_text(
+    market: str, text: str, review_id: Optional[str] = None, *, artwork_source: Optional[str] = None,
+) -> Report:
     market_name, scope, rules = MARKETS[market]
     mismatch, divided_daily = compare_serving_dose(text, market)
     findings = us.evaluate_transcript(text) if market == "us" else evaluate(text, rules)
     return Report(
         market_name, scope, findings, review_id=review_id,
         serving_dose_mismatch=mismatch, serving_dose_divided_daily=divided_daily,
+        artwork_source=artwork_source,
     )
 
 
@@ -78,6 +85,9 @@ def check_label(market: str, path: Path, *, review_id: Optional[str] = None) -> 
     if review_id is not None and not _REVIEW_ID.fullmatch(review_id):
         raise ValueError("--review-id must be 1 to 32 ASCII letters, digits, hyphens or underscores, "
                          "starting with a letter or digit")
+    if path.suffix.lower() in artwork.EXTENSIONS:
+        transcript, columns = artwork.read_artwork(path, MAX_LABEL_BYTES)
+        return _check_text(market, _validate_transcript(transcript), review_id, artwork_source=columns)
     return _check_text(market, _read_transcript(path), review_id)
 
 
@@ -283,12 +293,12 @@ def main(argv=None) -> int:
     if argv and argv[0] == "prepare-specs":
         return _prepare_specs_main(argv[1:])
     parser = argparse.ArgumentParser(
-        description="Check a UTF-8 supplement label transcript against selected official rules.",
+        description="Check a supplement label transcript or artwork export against selected official rules.",
         epilog="Use %(prog)s batch --help for label lists, %(prog)s compare-specs --help for approved specs, "
                "or %(prog)s prepare-specs --help to map weekly exports.",
     )
     parser.add_argument("market", choices=MARKETS, help="ca for Canada or us for the United States")
-    parser.add_argument("label", type=Path, help="UTF-8 plain text file (up to 1 MiB)")
+    parser.add_argument("label", type=Path, help="UTF-8 plain text or an artwork CSV/XLSX with panel and text columns")
     parser.add_argument("--output-dir", required=True, type=Path, help="directory for both new reports")
     parser.add_argument("--review-id", help="optional non-sensitive identifier for both reports")
     parser.add_argument("--details", action="store_true", help="show serving size and directions evidence in the terminal")
@@ -301,7 +311,7 @@ def main(argv=None) -> int:
         print(f"Error: output already exists at {error.filename}. Choose a different output directory.",
               file=sys.stderr)
         return 2
-    except TranscriptError as error:
+    except (TranscriptError, artwork.ArtworkError) as error:
         print(f"Error: {args.label}: {error}", file=sys.stderr)
         return 2
     except (OSError, ValueError) as error:
@@ -314,6 +324,8 @@ def main(argv=None) -> int:
     if report.serving_dose_divided_daily:
         dose_summary = f" {DIVIDED_DAILY_NOTICE}"
     print(f"Checks with no matching text: {missing}. Checks with ambiguous matches: {ambiguous}.{dose_summary}")
+    if report.artwork_source:
+        print(report.artwork_source)
     print(f"See {args.output_dir / 'report.md'} or {args.output_dir / 'report.pdf'} for findings and manual checks.")
     if args.details and mismatch:
         for field, evidence in mismatch.entries():

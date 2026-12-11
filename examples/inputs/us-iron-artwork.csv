@@ -1,0 +1,18 @@
+Panel Name,Artwork Text,Approved,Review Status
+Front Panel,Cedar Basin Iron + Ashwagandha,FALSE,draft
+Front Panel,Dietary Supplement,FALSE,draft
+Front Panel,60 Capsules,FALSE,draft
+Front Panel,Supports normal energy metabolism.,FALSE,draft
+Front Panel,Clinically proven to cure anxiety and insomnia.,FALSE,draft
+Back Panel,Supplement Facts,TRUE,pass
+Back Panel,Serving Size: 2 Capsules,TRUE,pass
+Back Panel,Servings Per Container: 30,TRUE,pass
+Back Panel,Amount Per Serving  % Daily Value,TRUE,pass
+Back Panel,Iron (as ferrous bisglycinate)  18 mg  100%,TRUE,pass
+Back Panel,Ashwagandha (root)  300 mg  †,TRUE,pass
+Back Panel,† Daily Value not established.,TRUE,pass
+Back Panel,"Other ingredients: Cellulose, hypromellose (capsule).",TRUE,pass
+Back Panel,Directions: Take 3 capsules daily.,FALSE,draft
+Back Panel,Distributed by Cedar Basin Demo LLC,TRUE,pass
+Back Panel,"101 Example Orchard Way, Example Cove, OR 97000",TRUE,pass
+Back Panel,To report a serious adverse event call (202) 555-0147.,TRUE,pass
