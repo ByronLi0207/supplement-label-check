@@ -11,6 +11,12 @@ Requires Python 3.9 or newer, Git, and an internet connection for installation. 
 pip install git+https://github.com/ByronLi0207/supplement-label-check
 ```
 
+If you have [uv](https://docs.astral.sh/uv/), you can run the command without a separate install. uv picks a suitable Python.
+
+```sh
+uvx --from git+https://github.com/ByronLi0207/supplement-label-check supplement-label-check --help
+```
+
 ## Check one label
 
 After installation, save this example as a UTF-8 file named `label.txt` in your current directory.
