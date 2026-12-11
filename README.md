@@ -7,7 +7,11 @@ Save the draft label text as a plain text file, called a transcript. The tool ch
 
 Requires Python 3.9 or newer, Git, and an internet connection for installation. Use a virtual environment if your Python installation is managed by the operating system.
 
+On macOS or Linux, run the commands below to create and activate a virtual environment before installing. If you already have an active virtual environment, run the last command by itself.
+
 ```sh
+python3 -m venv .venv
+source .venv/bin/activate
 pip install git+https://github.com/ByronLi0207/supplement-label-check
 ```
 
