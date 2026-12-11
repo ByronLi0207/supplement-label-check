@@ -381,7 +381,8 @@ def test_weekly_proof_status_covers_every_due_pair(tmp_path, capsys):
     # By hand, R03's 1,250 mg equals 1250 mg and R04's 104% differs from 100%.
     # 0008 only has an old proof, 0009 lacks a spec, and 0010 differs in both amount and count.
     assert capsys.readouterr().out.replace("\\", "/").splitlines() == [
-        "Proofs due: 5. No differences in compared fields: 1. Differences found: 3. Proofs not received: 1.",
+        "Proofs due: 5. No differences in compared fields: 1. Differences found: 2. Proofs not received: 1. "
+        "Approved specs missing: 1.",
         f"See {out.as_posix()}.",
     ]
     with out.open(encoding="utf-8-sig", newline="") as file:
@@ -391,7 +392,7 @@ def test_weekly_proof_status_covers_every_due_pair(tmp_path, capsys):
         ["0007", "R03", "Draft Group 1", "0007_R03.pdf", "S-007-3", "2026-01-09", "No differences in compared fields"],
         ["0007", "R04", "Démo Pack", "0007_R04.pdf", "S-007-4", "2026-01-10", "Differences found"],
         ["0008", "R03", "Draft Group 2", "0008_R03.pdf", "S-008-3", "2026-01-11", "Proof not received"],
-        ["0009", "R02", "Draft Group 3", "0009_R02.pdf", "", "2026-01-12", "Differences found"],
+        ["0009", "R02", "Draft Group 3", "0009_R02.pdf", "", "2026-01-12", "Approved specs missing"],
         ["0010", "R05", "Draft Group 4", "0010_R05.pdf", "S-010-5", "", "Differences found"],
     ]
 
@@ -483,3 +484,121 @@ def test_check_dv_adds_only_numeric_percentage_changes_without_scope(tmp_path):
     assert [(row["Ingredient ID"], row["Check"], row["Proof Value"], row["Approved Value"]) for row in rows] == [
         ("01", "%DV", "260", "250"),
     ]
+
+
+def test_serving_size_compares_once_per_proof_with_source_rows(tmp_path):
+    assert check_specs(
+        tmp_path,
+        "\ufeff" + HEADER + ",Artwork Rev, Serving   Size (CAPSULES) \n"
+        "004226,CA-01,Calcium,250,mg,19,90,R04,\n"
+        "\n004226,FO-01,Folate,400,mcg DFE,100,,R04,1.0\n",
+        HEADER + ",Serving Size (capsules)\n"
+        "004226,CA-01,Calcium,250,mg,19,90,2\n"
+        "004226,FO-01,Folate,400,mcg DFE,100,,2.00\n",
+    ) == 1
+    row, = read_differences(tmp_path)
+    assert (row["SKU"], row["Revision"], row["Check"], row["Problem"]) == (
+        "004226", "R04", "Capsules per Serving", "Serving size differs",
+    )
+    assert (row["Proof Value"], row["Proof Unit"], row["Proof Row"]) == ("1", "capsules", "4")
+    assert (row["Approved Value"], row["Approved Unit"], row["Approved Row"]) == ("2", "capsules", "2")
+    # With 90 capsules in both bottles, the declared counts give 90 and 45 servings.
+    assert 90 // int(row["Proof Value"]) - 90 // int(row["Approved Value"]) == 45
+
+
+@pytest.mark.parametrize(("proof_size", "approved_size", "problem"), [
+    (None, "2", "Proof serving size is blank"),
+    ("2", None, "Approved serving size is blank"),
+    ("", "", "Both serving sizes are blank"),
+    ("2.0", "2", None),
+])
+def test_serving_size_reports_missing_values_when_column_is_used(tmp_path, proof_size, approved_size, problem):
+    def export(header, row, serving_size):
+        if serving_size is None:
+            return f"{header}\n{row}\n"
+        return f"{header},Serving Size (capsules)\n{row},{serving_size}\n"
+
+    assert check_specs(
+        tmp_path,
+        export(HEADER + ",Artwork Rev", "001,01,Iron,5,mg,20,60,R03", proof_size),
+        export(HEADER, "001,01,Iron,5,mg,20,60", approved_size),
+    ) == int(problem is not None)
+    assert [row["Problem"] for row in read_differences(tmp_path)] == ([problem] if problem else [])
+
+
+@pytest.mark.parametrize(("second_size", "hint"), [
+    ("0", "positive whole count"),
+    ("1.5", "positive whole count"),
+    ("two", "Use a decimal point"),
+    ("3", "against line 2"),
+])
+def test_serving_size_rejects_invalid_or_conflicting_values(tmp_path, capsys, second_size, hint):
+    assert check_specs(
+        tmp_path,
+        HEADER + ",Artwork Rev,Serving Size (capsules)\n"
+        "001,01,Iron,5,mg,20,60,R03,2\n"
+        f"001,02,Zinc,10,mg,100,,R03,{second_size}\n",
+        HEADER + "\n001,01,Iron,5,mg,20,60\n",
+    ) == 2
+    error = capsys.readouterr().err
+    assert "proof.csv, line 3, column 'Serving Size (capsules)'" in error
+    assert hint in error
+    assert not (tmp_path / "out").exists()
+
+
+def test_weekly_handoff_writes_only_two_markdown_tables_with_context(tmp_path, capsys):
+    scope = tmp_path / "due.csv"
+    scope.write_text("SKU,Revision,Due Date\n001,R03,12/11/2026\n", encoding="utf-8")
+    assert check_specs(
+        tmp_path,
+        HEADER + ",Artwork Rev,Serving Size (capsules)\n001,01,Iron,5,mg,20,60,R03,1\n",
+        HEADER + ",Serving Size (capsules)\n001,01,Iron,5,mg,20,60,2\n",
+        "--scope", str(scope), "--weekly-handoff", "--format", "markdown",
+    ) == 1
+    out = tmp_path / "out"
+    status = out / "proof-status.md"
+    detail = out / "spec-differences.md"
+    assert capsys.readouterr().out.replace("\\", "/").splitlines() == [
+        "Proofs due: 1. No differences in compared fields: 0. Differences found: 1. Proofs not received: 0. "
+        "Approved specs missing: 0.",
+        f"See {status.as_posix()} and {detail.as_posix()}.",
+    ]
+    assert set(out.iterdir()) == {status, detail}
+    for file in (status, detail):
+        context, table = file.read_text(encoding="utf-8").split("| SKU |", 1)
+        assert all(context.count(name) == 1 for name in ("proof.csv", "approved.csv", "due.csv"))
+        assert "Supplement Label Check" in context and "capsules per serving" in context
+        assert "Supplier" not in table
+    assert "| 001 | R03 | 2026-12-11 | Differences found |" in status.read_text(encoding="utf-8")
+    detail_text = detail.read_text(encoding="utf-8")
+    assert "Proof and approved values are in capsules." in detail_text
+    assert "| 001 | R03 | Capsules per Serving | Serving size differs | 1 | 2 |" in detail_text
+
+
+def test_weekly_handoff_requires_scope(tmp_path, capsys):
+    with pytest.raises(SystemExit) as error:
+        check_specs(tmp_path, HEADER + "\n", HEADER + "\n", "--weekly-handoff")
+    assert error.value.code == 2
+    assert "--weekly-handoff requires --scope" in capsys.readouterr().err
+
+
+def test_weekly_handoff_clean_run_and_output_conflict(tmp_path, capsys):
+    scope = tmp_path / "due.csv"
+    scope.write_text("SKU,Revision\n001,R03\n", encoding="utf-8")
+    output = tmp_path / "out"
+    output.mkdir()
+    detail = output / "spec-differences.csv"
+    detail.write_bytes(b"prior handoff")
+    proof = HEADER + ",Artwork Rev,Serving Size (capsules)\n001,01,Iron,5,mg,20,60,R03,2\n"
+    approved = HEADER + ",Serving Size (capsules)\n001,01,Iron,5,mg,20,60,2\n"
+    flags = ("--scope", str(scope), "--weekly-handoff")
+    assert check_specs(tmp_path, proof, approved, *flags) == 2
+    assert "output already exists" in capsys.readouterr().err
+    assert list(output.iterdir()) == [detail]
+    assert detail.read_bytes() == b"prior handoff"
+
+    detail.unlink()
+    assert check_specs(tmp_path, proof, approved, *flags) == 0
+    assert detail.read_text(encoding="utf-8-sig").splitlines() == ["SKU,Revision,Item,Problem,Proof,Approved"]
+    status = output / "proof-status.csv"
+    assert status.read_text(encoding="utf-8-sig").splitlines()[-1] == "001,R03,No differences in compared fields"

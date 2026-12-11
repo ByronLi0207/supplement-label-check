@@ -27,8 +27,11 @@ _PROOF_STATUS_FIELDS = ("SKU", "Revision", "Supplier", "Artwork File", "Approved
 PROOF_NOT_RECEIVED = "Proof not received"
 PROOF_DIFFERS = "Differences found"
 PROOF_MATCHES = "No differences in compared fields"
+APPROVED_SPECS_MISSING = "Approved specs missing"
 _AMOUNT = "amount per serving"
 _COUNT = "net contents (capsules)"
+_SERVING_SIZE = "serving size (capsules)"
+_SERVING_CHECK = "Capsules per Serving"
 _DAILY_VALUE = "%dv"
 _INGREDIENT_ID = "ingredient id"
 _APPROVED_SPEC_ID = "approved spec id"
@@ -160,16 +163,20 @@ class _Product:
     artwork: dict[str, str] = field(default_factory=dict)
     net_count: Optional[Decimal] = None
     net_row: Optional[_Row] = None
+    serving_size: Optional[Decimal] = None
+    serving_row: Optional[_Row] = None
     spec_id: str = ""
 
 
 def _products(
     path: Path, *, approved: bool, register: Optional[dict[str, dict[str, _Row]]] = None,
     scope: Optional[dict[str, dict[str, _Row]]] = None,
-) -> tuple[dict[tuple[str, str], _Product], bool]:
+) -> tuple[dict[tuple[str, str], _Product], bool, bool]:
     products: dict[tuple[str, str], _Product] = {}
     versioned = False
+    has_serving_size = False
     for row in _read_csv(path, _SPEC_HEADERS, weekly=scope is not None):
+        has_serving_size = _SERVING_SIZE in row.headers
         sku = _required_value(row, "sku")
         if scope is not None:
             if sku not in scope:
@@ -221,13 +228,26 @@ def _products(
                 product.net_row = row
             elif count != product.net_count:
                 raise row.error(_COUNT, f"conflicting capsule count. Check this value against line {product.net_row.line}.")
+
+        serving_size = _number(row, _SERVING_SIZE)
+        if serving_size is not None:
+            if serving_size <= 0 or serving_size != serving_size.to_integral_value():
+                raise row.error(_SERVING_SIZE, "expected a positive whole count. Enter a number such as 2.")
+            if product.serving_row is None:
+                product.serving_size = serving_size.to_integral_value()
+                product.serving_row = row
+            elif serving_size != product.serving_size:
+                raise row.error(
+                    _SERVING_SIZE,
+                    f"conflicting serving size. Check the capsules per serving against line {product.serving_row.line}.",
+                )
     if not products and scope is None:
         raise ValueError(f"{path}, line 2, column 'SKU': no data rows. Add at least one ingredient row.")
     if approved:
         for product in products.values():
             if product.net_row is None:
                 raise product.row.error(_COUNT, "blank approved capsule count. Enter a count for this SKU and revision.")
-    return products, versioned
+    return products, versioned, has_serving_size
 
 
 def _display(value: Optional[Decimal]) -> str:
@@ -322,26 +342,67 @@ def _package_difference(proof: Optional[_Product], approved: Optional[_Product])
     }
 
 
-def compare_specs(
+def _serving_difference(proof: Optional[_Product], approved: Optional[_Product]) -> Iterator[dict]:
+    before = proof.serving_size if proof else None
+    after = approved.serving_size if approved else None
+    if proof is None:
+        if after is None:
+            return
+        problem = "Missing from proof"
+    elif approved is None:
+        if before is None:
+            return
+        problem = "Missing from approved specs"
+    elif before is None and after is None:
+        problem = "Both serving sizes are blank"
+    elif before is None:
+        problem = "Proof serving size is blank"
+    elif after is None:
+        problem = "Approved serving size is blank"
+    elif before == after:
+        return
+    else:
+        problem = "Serving size differs"
+    yield {
+        "Check": _SERVING_CHECK,
+        "Problem": problem,
+        "Proof Value": _display(before),
+        "Proof Unit": "capsules" if before is not None else "",
+        "Approved Value": _display(after),
+        "Approved Unit": "capsules" if after is not None else "",
+        "Proof Row": (proof.serving_row or proof.row).line if proof else "",
+        "Approved Row": (approved.serving_row or approved.row).line if approved else "",
+    }
+
+
+@dataclass
+class SpecComparison:
+    differences: list[dict] = field(default_factory=list)
+    statuses: list[dict] = field(default_factory=list)
+    affected: int = 0
+    check_serving_size: bool = False
+
+
+def compare_spec_tables(
     proof_csv: Path, approved_csv: Path, artwork_register: Optional[Path],
-    *, scope_csv: Optional[Path] = None, check_dv: bool = False, proof_status: bool = False,
-) -> tuple[list[dict], int]:
-    if proof_status and scope_csv is None:
+    *, scope_csv: Optional[Path] = None, check_dv: bool = False,
+    include_status: bool = False, include_differences: bool = True,
+) -> SpecComparison:
+    if include_status and scope_csv is None:
         raise ValueError("--proof-status requires --scope.")
     register = _read_artwork(artwork_register) if artwork_register else None
     scope = _read_artwork(scope_csv) if scope_csv else None
     if scope is not None and not scope:
         raise ValueError(f"{scope_csv}, line 2, column 'SKU': no data rows. Add at least one SKU and artwork revision.")
-    proofs, _ = _products(proof_csv, approved=False, register=register, scope=scope)
-    specs, versioned = _products(approved_csv, approved=True, scope=scope)
+    proofs, _, proof_serving = _products(proof_csv, approved=False, register=register, scope=scope)
+    specs, versioned, approved_serving = _products(approved_csv, approved=True, scope=scope)
+    comparison = SpecComparison(check_serving_size=proof_serving or approved_serving)
 
     if scope is not None:
         keys = {(sku, revision) for sku, revisions in scope.items() for revision in revisions}
     else:
         matched = {key if versioned else (key[0], "") for key in proofs}
         keys = proofs.keys() | (specs.keys() - matched)
-    rows = []
-    affected = 0
     match_by = "SKU and revision" if versioned else "SKU"
     ingredient_match = "SKU, revision and ingredient ID" if versioned else "SKU and ingredient ID"
     for key in sorted(keys):
@@ -362,32 +423,46 @@ def compare_specs(
         if due:
             common["Approved Spec ID"] = approved.spec_id if approved else ""
         if due and (not proof or not approved):
-            problem = PROOF_NOT_RECEIVED if not proof else "Approved specs missing"
-            differences = [{**common, "Check": "Artwork", "Problem": problem}]
+            status = PROOF_NOT_RECEIVED if not proof else APPROVED_SPECS_MISSING
+            if not proof and include_status:
+                common["Artwork File"] = due.get("artwork file").strip()
+            differences = [{**common, "Check": "Artwork", "Problem": status}]
         else:
             ingredient_rows = _ingredient_differences(proof, approved, check_dv=check_dv or due is not None)
             differences = [{**common, **row, "Match By": ingredient_match} for row in ingredient_rows]
             differences.extend({**common, **row, "Match By": match_by} for row in _package_difference(proof, approved))
-        affected += int(bool(differences))
-        if proof_status and due:
-            if not proof:
-                status = PROOF_NOT_RECEIVED
-            else:
-                status = PROOF_DIFFERS if differences else PROOF_MATCHES
-            rows.append({
+            if comparison.check_serving_size:
+                differences.extend({
+                    **common, **row, "Match By": match_by,
+                } for row in _serving_difference(proof, approved))
+            status = PROOF_DIFFERS if differences else PROOF_MATCHES
+        comparison.affected += int(bool(differences))
+        if include_status and due:
+            comparison.statuses.append({
                 **common,
-                "Artwork File": common["Artwork File"] if proof else due.get("artwork file").strip(),
                 "Due Date": _due_date(due),
                 "Status": status,
             })
-        else:
-            rows.extend(differences)
-    return rows, affected
+        if include_differences:
+            comparison.differences.extend(differences)
+    return comparison
+
+
+def compare_specs(
+    proof_csv: Path, approved_csv: Path, artwork_register: Optional[Path],
+    *, scope_csv: Optional[Path] = None, check_dv: bool = False, proof_status: bool = False,
+) -> tuple[list[dict], int]:
+    comparison = compare_spec_tables(
+        proof_csv, approved_csv, artwork_register, scope_csv=scope_csv, check_dv=check_dv,
+        include_status=proof_status, include_differences=not proof_status,
+    )
+    rows = comparison.statuses if proof_status else comparison.differences
+    return rows, comparison.affected
 
 
 def proof_status_file(
     rows: list[dict], output_format: str, scope_sources: tuple[Path, Path, Path],
-    *, artwork_register: Optional[Path] = None,
+    *, artwork_register: Optional[Path] = None, check_serving_size: bool = False,
 ) -> tuple[str, bytes]:
     fields = _PROOF_STATUS_FIELDS
     if output_format == "markdown":
@@ -398,9 +473,10 @@ def proof_status_file(
         sources = f"**Proofs** {proof_file} · **Approved specs** {approved_file} · **Review list** {scope_file}"
         if artwork_register:
             sources += f" · **Artwork register** {_markdown_cell(artwork_register.name)}"
+        serving = "capsules per serving, " if check_serving_size else ""
         context = (
             f"{sources}\n\nSupplement Label Check {_PACKAGE_VERSION}.\n\n"
-            "Compare amounts per serving in the units supplied, capsules per bottle, and supplied numeric %DV. "
+            f"Compare amounts per serving in the units supplied, {serving}capsules per bottle, and supplied numeric %DV. "
             "Due dates use YYYY-MM-DD.\n\n"
         )
         content = context.encode("utf-8") + content
@@ -412,11 +488,15 @@ def _value_with_unit(row: dict, side: str, common_unit: str) -> str:
     unit = row.get(f"{side} Unit", "").strip()
     if not value or not unit or common_unit:
         return value
+    if row["Check"] == _SERVING_CHECK and value == "1":
+        return "1 capsule"
     return f"{value}%" if unit == "%" else f"{value} {unit}"
 
 
 def difference_file(
     rows: list[dict], output_format: str, *, scope_sources: Optional[tuple[Path, Path, Path]] = None,
+    serving_sources: Optional[tuple[Path, Path]] = None, artwork_register: Optional[Path] = None,
+    check_dv: bool = False, weekly_handoff: bool = False,
 ) -> tuple[str, bytes]:
     weekly = scope_sources is not None
     optional_fields = ("%DV Change",) if any(row.get("%DV Change") for row in rows) else ()
@@ -452,6 +532,8 @@ def difference_file(
             "Approved": approved,
         })
     fields = _WEEKLY_FIELDS if weekly else _MARKDOWN_FIELDS + optional_fields
+    if weekly_handoff and not display_rows:
+        fields = ("SKU", "Revision", "Item", "Problem", "Proof", "Approved")
     once = ("Revision", "Artwork File")
     if weekly and output_format == "markdown":
         fields = tuple(field for field in fields if field != "Ingredient ID" and
@@ -461,12 +543,21 @@ def difference_file(
     if common_unit:
         unit_text = "percent" if common_unit == "%" else _markdown_cell(common_unit)
         content = f"Proof and approved values are in {unit_text}.\n\n".encode("utf-8") + content
-    if scope_sources and output_format == "markdown":
-        proof_file, approved_file, scope_file = (_markdown_cell(path.name) for path in scope_sources)
+    if output_format == "markdown" and (scope_sources or serving_sources):
+        sources = scope_sources or serving_sources
+        proof_file, approved_file = (_markdown_cell(path.name) for path in sources[:2])
+        source_text = f"**Proofs** {proof_file} · **Approved specs** {approved_file}"
+        if scope_sources:
+            source_text += f" · **Review list** {_markdown_cell(scope_sources[2].name)}"
+        if artwork_register:
+            source_text += f" · **Artwork register** {_markdown_cell(artwork_register.name)}"
+        serving = ", capsules per serving" if serving_sources else ""
+        bottle = "capsules per bottle" if serving_sources else "capsule counts"
+        daily_value = ", and supplied numeric %DV" if weekly or check_dv else ""
         context = (
-            f"**Proofs** {proof_file} · **Approved specs** {approved_file} · **Review list** {scope_file}\n\n"
+            f"{source_text}\n\n"
             f"Supplement Label Check {_PACKAGE_VERSION}.\n\n"
-            "Compare amounts per serving, capsule counts, and supplied numeric %DV.\n\n"
+            f"Compare amounts per serving{serving}, {bottle}{daily_value}.\n\n"
         )
         content = context.encode("utf-8") + content
     return name, content

@@ -181,31 +181,46 @@ def _batch_main(argv) -> int:
 def _compare_specs_main(argv) -> int:
     parser = argparse.ArgumentParser(
         prog=f"{Path(sys.argv[0]).name} compare-specs",
-        description="Compare proof amounts and capsule counts with approved specs.",
+        description="Compare proof amounts, serving sizes and bottle counts with approved specs.",
     )
     parser.add_argument("proof", metavar="draft-facts.csv", type=Path)
     parser.add_argument("approved", metavar="approved-specs.csv", type=Path)
     parser.add_argument("--artwork-register", type=Path, help="CSV with SKU and artwork revision for the proof")
     parser.add_argument("--scope", type=Path, help="CSV with the SKU and artwork revision of each expected proof")
-    parser.add_argument("--proof-status", action="store_true",
-                        help="write one status row per expected proof instead of the differences table (requires --scope)")
+    report_mode = parser.add_mutually_exclusive_group()
+    report_mode.add_argument("--proof-status", action="store_true",
+                             help="write one status row per expected proof (requires --scope)")
+    report_mode.add_argument("--weekly-handoff", action="store_true",
+                             help="write the proof status and differences tables together (requires --scope)")
     parser.add_argument("--check-dv", action="store_true", help="check supplied numeric %%DV (included with --scope)")
-    parser.add_argument("--output-dir", required=True, type=Path, help="directory for the new comparison table")
+    parser.add_argument("--output-dir", required=True, type=Path, help="directory for new comparison files")
     parser.add_argument("--format", choices=("csv", "markdown"), default="csv", help="table format (default: csv)")
     args = parser.parse_args(argv)
     if args.proof_status and not args.scope:
         parser.error("--proof-status requires --scope")
+    if args.weekly_handoff and not args.scope:
+        parser.error("--weekly-handoff requires --scope")
+    show_status = args.proof_status or args.weekly_handoff
     try:
-        rows, affected = specs.compare_specs(
+        comparison = specs.compare_spec_tables(
             args.proof, args.approved, args.artwork_register, scope_csv=args.scope, check_dv=args.check_dv,
-            proof_status=args.proof_status,
+            include_status=show_status, include_differences=not args.proof_status,
         )
         sources = (args.proof, args.approved, args.scope) if args.scope else None
-        if args.proof_status:
-            output = specs.proof_status_file(rows, args.format, sources, artwork_register=args.artwork_register)
-        else:
-            output = specs.difference_file(rows, args.format, scope_sources=sources)
-        _write_outputs(args.output_dir, (output,))
+        outputs = []
+        if show_status:
+            outputs.append(specs.proof_status_file(
+                comparison.statuses, args.format, sources, artwork_register=args.artwork_register,
+                check_serving_size=comparison.check_serving_size,
+            ))
+        if not args.proof_status:
+            serving_sources = (args.proof, args.approved) if comparison.check_serving_size else None
+            outputs.append(specs.difference_file(
+                comparison.differences, args.format, scope_sources=sources, serving_sources=serving_sources,
+                artwork_register=args.artwork_register if args.weekly_handoff or serving_sources else None,
+                check_dv=args.check_dv, weekly_handoff=args.weekly_handoff,
+            ))
+        _write_outputs(args.output_dir, tuple(outputs))
     except FileExistsError as error:
         print(f"Error: output already exists at {error.filename}. Choose a different output directory.",
               file=sys.stderr)
@@ -213,17 +228,49 @@ def _compare_specs_main(argv) -> int:
     except (OSError, ValueError) as error:
         print(f"Error: {error}", file=sys.stderr)
         return 2
-    if args.proof_status:
-        counts = Counter(row["Status"] for row in rows)
-        print(f"Proofs due: {len(rows)}. No differences in compared fields: {counts[specs.PROOF_MATCHES]}. "
-              f"Differences found: {counts[specs.PROOF_DIFFERS]}. Proofs not received: {counts[specs.PROOF_NOT_RECEIVED]}.")
-        print(f"See {args.output_dir / output[0]}.")
-        return int(bool(affected))
-    missing = sum(row["Problem"] == specs.PROOF_NOT_RECEIVED for row in rows)
-    missing_summary = f" Expected proofs missing: {missing}." if args.scope else ""
-    print(f"Differences found: {len(rows) - missing}.{missing_summary} SKU and revision pairs affected: {affected}.")
-    print(f"See {args.output_dir / output[0]}.")
-    return int(bool(rows))
+    if show_status:
+        counts = Counter(row["Status"] for row in comparison.statuses)
+        missing_specs = counts[specs.APPROVED_SPECS_MISSING]
+        spec_summary = f" Approved specs missing: {missing_specs}." if args.weekly_handoff or missing_specs else ""
+        print(f"Proofs due: {len(comparison.statuses)}. No differences in compared fields: {counts[specs.PROOF_MATCHES]}. "
+              f"Differences found: {counts[specs.PROOF_DIFFERS]}. "
+              f"Proofs not received: {counts[specs.PROOF_NOT_RECEIVED]}.{spec_summary}")
+    else:
+        rows = comparison.differences
+        missing = sum(row["Problem"] == specs.PROOF_NOT_RECEIVED for row in rows)
+        missing_summary = f" Expected proofs missing: {missing}." if args.scope else ""
+        print(f"Differences found: {len(rows) - missing}.{missing_summary} "
+              f"SKU and revision pairs affected: {comparison.affected}.")
+    print(f"See {' and '.join(str(args.output_dir / name) for name, _ in outputs)}.")
+    return int(bool(comparison.affected))
+
+
+def _prepare_specs_main(argv) -> int:
+    from .spec_exports import prepare_spec_exports
+
+    parser = argparse.ArgumentParser(
+        prog=f"{Path(sys.argv[0]).name} prepare-specs",
+        description="Use a column map to prepare three CSV exports for the weekly proof check.",
+    )
+    parser.add_argument("proof", metavar="raw-proof.csv", type=Path)
+    parser.add_argument("approved", metavar="raw-approved.csv", type=Path)
+    parser.add_argument("scope", metavar="raw-due-list.csv", type=Path)
+    parser.add_argument("--column-map", required=True, type=Path, help="CSV with Export, Source Column and CSV Column")
+    parser.add_argument("--output-dir", required=True, type=Path, help="directory for the three prepared CSVs")
+    args = parser.parse_args(argv)
+    try:
+        counts, outputs = prepare_spec_exports(args.proof, args.approved, args.scope, args.column_map)
+        _write_outputs(args.output_dir, outputs)
+    except FileExistsError as error:
+        print(f"Error: output already exists at {error.filename}. Choose a different output directory.",
+              file=sys.stderr)
+        return 2
+    except (OSError, ValueError) as error:
+        print(f"Error: {error}", file=sys.stderr)
+        return 2
+    print(f"Rows prepared. Proof: {counts[0]}. Approved: {counts[1]}. Due list: {counts[2]}.")
+    print(f"See {', '.join(str(args.output_dir / name) for name, _ in outputs)}.")
+    return 0
 
 
 def main(argv=None) -> int:
@@ -232,9 +279,12 @@ def main(argv=None) -> int:
         return _batch_main(argv[1:])
     if argv and argv[0] == "compare-specs":
         return _compare_specs_main(argv[1:])
+    if argv and argv[0] == "prepare-specs":
+        return _prepare_specs_main(argv[1:])
     parser = argparse.ArgumentParser(
         description="Check a UTF-8 supplement label transcript against selected official rules.",
-        epilog="Use %(prog)s batch --help for label lists or %(prog)s compare-specs --help for approved specs.",
+        epilog="Use %(prog)s batch --help for label lists, %(prog)s compare-specs --help for approved specs, "
+               "or %(prog)s prepare-specs --help to map weekly exports.",
     )
     parser.add_argument("market", choices=MARKETS, help="ca for Canada or us for the United States")
     parser.add_argument("label", type=Path, help="UTF-8 plain text file (up to 1 MiB)")

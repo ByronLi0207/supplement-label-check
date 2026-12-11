@@ -165,6 +165,8 @@ When the CSV lists corrections, it leaves out columns with no values. Fix any in
 Use the [sample proof](../examples/spec-draft.csv) and [approved specs](../examples/spec-approved.csv) from the root of a clone.
 Use two UTF-8 CSVs for the same run. Both need `SKU`, `Ingredient ID`, `Amount per Serving`, `Unit`, and `Net Contents (capsules)`. Include `Ingredient` for the ingredient name. Each SKU and revision can have several ingredients. Enter the capsule count once or repeat the same number on its ingredient rows.
 
+To check capsules per serving, add `Serving Size (capsules)` to both files. Use a positive whole number once per SKU and revision or repeat it on the ingredient rows. If either file has the column, a matched pair with a blank serving size is flagged. If both files omit the column, the comparison skips serving size.
+
 Put `Artwork Rev` in the proof, or use `--artwork-register` with the path to a CSV containing `SKU` and `Artwork Rev`. If the register lists more than one revision for a SKU, put the revision on the proof rows too. Including `Artwork Rev` in the approved table matches by revision. Without it, the same approved spec applies to every proof revision of that SKU. Add `Supplier`, `Artwork File`, and `Artwork Date` in the proof or register to carry them into the report. Dates are copied as text in the format you supplied.
 
 Headers ignore case and extra spaces. Blank rows are skipped. Write decimals with a point and quote grouped numbers such as `"1,250.5"`. The comparison uses exact decimal values and unit text, ignoring case and extra spaces in units. It reports blank proof values and ingredients missing from either input. Use the same units in both inputs.
@@ -212,7 +214,7 @@ For `DEMO-07/R03`, `AS-DEMO-07-02` lists 200 mg of calcium at 15% DV and 60 caps
 
 #### Prepare the three CSV exports
 
-Rename the export headings to the CSV headings below, then save the proof export, approved master, and due list as UTF-8 CSV files. Export headings vary by system.
+Export the proof, approved master, and due list as UTF-8 CSV files. Export headings vary by system. Use the table below to rename the headings or save a column map to reuse each week.
 
 | Export | Common export heading | CSV heading |
 | --- | --- | --- |
@@ -226,15 +228,31 @@ Rename the export headings to the CSV headings below, then save the proof export
 | Proof export and approved master | UoM | Unit |
 | Proof export and approved master | Label %DV | %DV |
 | Proof export and approved master | Pack Count | Bottle Count |
+| Proof export and approved master | Capsules / Serving | Serving Size (capsules) |
 | Approved master | Spec No | Approved Spec ID |
 | Approved master, if revision-specific | Approved Rev | Artwork Rev |
 | Due list | Proof Due | Due Date |
 
 Keep SKU and revision columns as text to preserve leading zeros. Use one due-list row per SKU and revision. Keep each amount separate from its unit, such as `400` and `mcg DFE`. Use the same units in the proof and approved master.
 
+Copy the [sample column map](../examples/weekly-column-map.csv) and set one row per heading you want to keep. Use `proof`, `approved`, or `scope` in `Export`. Enter the export heading in `Source Column` and the comparison heading in `CSV Column`. The command matches headings regardless of case or extra spaces and skips unmapped columns. It keeps the ID text, removes thousands separators from numbers, and writes due dates as `YYYY-MM-DD`.
+
+Run this from the root of a clone with the synthetic [proof export](../examples/weekly-raw-proof.csv), [approved master](../examples/weekly-raw-approved.csv), and [due list](../examples/weekly-raw-scope.csv).
+
+```sh
+supplement-label-check prepare-specs examples/weekly-raw-proof.csv examples/weekly-raw-approved.csv examples/weekly-raw-scope.csv --column-map examples/weekly-column-map.csv --output-dir demo/prepared
+```
+
+```text
+Rows prepared. Proof: 4. Approved: 4. Due list: 4.
+See demo/prepared/proof.csv, demo/prepared/approved.csv, demo/prepared/scope.csv.
+```
+
+In `proof.csv`, SKU `004226` keeps its leading zeros and the quoted `"1,250.5"` becomes `1250.5` in the amount column.
+
 #### Report weekly proof status
 
-Add `--proof-status` to the weekly comparison to get one row per expected SKU and revision. The comparison checks ingredients, amounts per serving and their units, capsules per bottle, and supplied numeric %DV. Include `Due Date` in the due list to carry the deadline into the report. Use `YYYY-MM-DD`, `YYYY/M/D`, or US month-first `M/D/YYYY` or `M-D-YYYY`. The report writes dates as `YYYY-MM-DD`.
+Add `--proof-status` to the weekly comparison to get one row per expected SKU and revision. The comparison checks ingredients, amounts per serving and their units, capsules per bottle, supplied capsules per serving, and supplied numeric %DV. Include `Due Date` in the due list to carry the deadline into the report. Use `YYYY-MM-DD`, `YYYY/M/D`, or US month-first `M/D/YYYY` or `M-D-YYYY`. The report writes dates as `YYYY-MM-DD`.
 
 The report uses the supplier and artwork file from the due list when supplied. For a received proof, blank values can come from the proof export or artwork register. For a missing proof, `Artwork File` is the expected file from the due list. Import identifier columns as Text in Excel to keep leading zeros.
 
@@ -258,7 +276,31 @@ DEMO-99,R02,Sample Supplier D,DEMO-99_R02.pdf,AS-DEMO-99-01,2026-12-11,No differ
 
 Use `--format markdown` to write `proof-status.md` with the input file names and comparison settings above the table. Each run writes one file. The report omits optional columns that are blank in every row.
 
-A received proof without a matching approved spec shows `Differences found`. Use the weekly difference report to see the specific problem. Review the artwork before signing off. See [Exit codes for scripts](#exit-codes-for-scripts) if you run the tool from a script.
+A received proof without a matching approved spec shows `Approved specs missing`. Use the weekly difference report to see what changed in received proofs with approved specs. Review the artwork before signing off. See [Exit codes for scripts](#exit-codes-for-scripts) if you run the tool from a script.
+
+#### Write both weekly handoff tables
+
+Use `--weekly-handoff` with `--scope` to write both reports in the same run. Join the tables on `SKU` and `Revision`. Filter the status table for `Proof not received` to follow up with suppliers and `Approved specs missing` to ask for the approved master record. Use the difference rows with proof and approved values to review corrections.
+
+Run this after the [export preparation example](#prepare-the-three-csv-exports). The prepared files include `Serving Size (capsules)` on both sides.
+
+```sh
+supplement-label-check compare-specs demo/prepared/proof.csv demo/prepared/approved.csv --scope demo/prepared/scope.csv --weekly-handoff --output-dir demo/weekly-handoff
+```
+
+```text
+Proofs due: 4. No differences in compared fields: 1. Differences found: 1. Proofs not received: 1. Approved specs missing: 1.
+See demo/weekly-handoff/proof-status.csv and demo/weekly-handoff/spec-differences.csv.
+```
+
+`spec-differences.csv` contains this row. The calcium amount and the bottle count agree. Only the serving size differs.
+
+```csv
+SKU,Revision,Supplier,Artwork File,Approved Spec ID,Item,Problem,Proof,Approved
+004226,R04,Sample Supplier A,004226_R04.pdf,AS-004226-01,Capsules per Serving,Serving size differs,1 capsule,2 capsules
+```
+
+In `proof-status.csv`, `004226/R04` shows `Differences found` and `004244/R02` shows `Approved specs missing`. Each CSV has a UTF-8 byte order mark for Excel. Import IDs as Text to keep leading zeros. Use `--format markdown` to write the two reports as Markdown with the sources, comparison settings, and version above each table. Pick a fresh output directory for each run.
 
 ## Compare the serving size with the directions
 
@@ -384,4 +426,5 @@ python -m pytest -q
 | `batch` | All labels were checked and none had missing or unclear text. Serving size and directions conflicts alone also give `0`. | At least one label had missing or unclear text. | Input or output error, including a failed row even if the command wrote the summaries. |
 | `batch --corrections` | The correction list is empty. | The list has at least one correction. | Input or output error. |
 | `compare-specs` | The difference table is empty. | The table lists differences or, with `--scope`, missing proofs. | Input or output error. |
-| `compare-specs --proof-status` (with `--scope`) | All expected proofs match on the fields checked. | The status report lists differences or missing proofs. | Input or output error. |
+| `compare-specs --proof-status` or `--weekly-handoff` (with `--scope`) | All expected proofs match on the fields checked. | The status report lists differences, missing proofs, or missing approved specs. | Input or output error. |
+| `prepare-specs` | All three prepared CSVs were written. | Unused. | Input or output error. |
