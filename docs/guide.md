@@ -48,6 +48,8 @@ Store tightly closed.
 
 Canadian transcripts may use English, French or both. The checker recognizes slash (`/`) and vertical bar (`|`) separators in supported English/French heading pairs, in either language order. For US transcripts, the first recognizable `Supplement Facts` section supplies the serving-size and amount-heading checks. Review any additional facts sections against the artwork.
 
+If the US Supplement Facts panel is available only as an image, put `[Supplement Facts image]` on its own line. The report will ask you to check the panel by eye.
+
 Run commands that use `examples/` from the root of a clone. Choose a fresh output directory for each run.
 
 ### Check a Canadian label

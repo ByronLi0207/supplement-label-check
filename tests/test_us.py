@@ -46,6 +46,30 @@ def test_dsld_vegetable_capsule_serving_size():
     assert statuses(text)["US-SERVING-SIZE"] == "present"
 
 
+@pytest.mark.parametrize("preamble", ["", "Other Ingredients: Gelatin.\nSuggested Use: Take 1 softgel daily.\n"])
+@pytest.mark.parametrize("separator", [", ", "; ", "\n"])
+def test_paired_identity_and_net_quantity_keep_their_own_evidence(preamble, separator):
+    text = f"{preamble}Dietary Supplement{separator}100 Softgels\nProduct code 12345"
+    findings = {finding.rule.id: finding for finding in evaluate(text, RULES)}
+    identity_line = preamble.count("\n") + 1
+    quantity_line = identity_line + separator.count("\n")
+    for rule_id, line in (("US-IDENTITY", identity_line), ("US-NET-QUANTITY", quantity_line)):
+        assert findings[rule_id].status == "present"
+        assert findings[rule_id].line_ranges == ((line, line),)
+
+
+@pytest.mark.parametrize("wording", [
+    "[Back Panel]\nDietary Supplement, 100 Softgels",
+    "[Back Panel]\nDietary Supplement\n100 Softgels",
+    "As a dietary supplement, 2 softgels",
+    "Dietary Supplement, 2 softgels per dose",
+    "Dietary Supplement, 2 softgels\nper dose",
+])
+def test_late_paired_declarations_exclude_nonfront_panels_and_doses(wording):
+    results = statuses(f"Directions: Take one softgel daily.\n{wording}")
+    assert results["US-IDENTITY"] == results["US-NET-QUANTITY"] == "missing"
+
+
 def test_directions_and_empty_headings_do_not_supply_quantities():
     results = statuses(
         "Supplement Facts\n"

@@ -3,7 +3,7 @@
 import re
 from typing import Iterator, Optional
 
-from .rules import Rule, Source, Span
+from .rules import Finding, Rule, Source, Span, evaluate
 from .transcript import FRONT_PANEL, OTHER_PANELS, is_positive_quantity, measurements_conflict, quantity_value
 
 
@@ -99,13 +99,13 @@ _NET_END = (
 )
 _LINE_FLAGS = re.IGNORECASE | re.MULTILINE
 _EXPLICIT_NET_START = (
-    rf"^[ \t]*{_NET_PREFIX}\b[.: \t]*(?:\n[ \t]*)?"
+    rf"[ \t]*{_NET_PREFIX}\b[.: \t]*(?:\n[ \t]*)?"
     rf"{_QUANTITY}[ \t]*(?P<primary_unit>{_COUNT_UNIT}|{_WEIGHT_UNIT}|{_VOLUME_UNIT})(?!\w)"
 )
 _SUFFIX_NET_START = (
-    rf"^[ \t]*{_QUANTITY}[ \t]*(?P<primary_unit>{_WEIGHT_UNIT})\b[. \t]+{_NET_WEIGHT}\b\.?"
+    rf"[ \t]*{_QUANTITY}[ \t]*(?P<primary_unit>{_WEIGHT_UNIT})\b[. \t]+{_NET_WEIGHT}\b\.?"
 )
-_BARE_NET_START = rf"^[ \t]*{_QUANTITY}[ \t]*(?P<primary_unit>{_COUNT_UNIT}|{_FLUID_OUNCE})(?!\w)"
+_BARE_NET_START = rf"[ \t]*{_QUANTITY}[ \t]*(?P<primary_unit>{_COUNT_UNIT}|{_FLUID_OUNCE})(?!\w)"
 _BARE_WEIGHT_START = rf"^[ \t]*{_QUANTITY}[ \t]*(?P<primary_unit>{_WEIGHT_UNIT})\b"
 _PAIRED_VOLUME_START = rf"^[ \t]*{_QUANTITY}[ \t]*(?P<primary_unit>{_METRIC_VOLUME})\b"
 _EXPLICIT_NET, _SUFFIX_NET, _BARE_NET, _BARE_WEIGHT = (
@@ -128,6 +128,9 @@ _MALFORMED_NET_PAIRS = tuple(
 _FRONT_MARKER = rf"(?:{FRONT_PANEL}\b|\[[ \t]*{FRONT_PANEL}[ \t]*:?[ \t]*\](?=[ \t:;|]|$))"
 _OTHER_MARKER = rf"(?:{OTHER_PANELS}\b|\[[ \t]*{OTHER_PANELS}[ \t]*:?[ \t]*\](?=[ \t:;|]|$))"
 _FRONT_HEADING = re.compile(rf"[ \t]*{_FRONT_MARKER}[ \t]*:?[ \t]*", re.IGNORECASE)
+_OTHER_HEADING = re.compile(rf"[ \t]*{_OTHER_MARKER}", re.IGNORECASE)
+_FACTS_IMAGE_MARKER = r"\[[ \t]*supplement[ \t]+facts[ \t]+image[ \t]*\]"
+_FACTS_IMAGE_HEADING = re.compile(rf"[ \t]*{_FACTS_IMAGE_MARKER}[ \t]*", re.IGNORECASE)
 _FACTS_POINTER = r"[ \t]*(?:[:;|][ \t]*)?(?:\n[ \t]*)?(?:please[ \t]+)?(?:see|refer[ \t]+to|turn[ \t]+to)\b"
 _BODY_SECTION = (
     r"(?:nutrition[ \t]+facts|"
@@ -139,14 +142,19 @@ _BODY_SECTION = (
 _INGREDIENT_SECTION = r"ingredients\b(?![ \t]*(?:[|;][ \t]*)?(?:amount[ \t]+per|each[ \t]+))"
 _INGREDIENTS_WITH_TEXT = rf"{_INGREDIENT_SECTION}(?=[ \t]*:?[ \t]*[^\s:;|])"
 _BODY_BOUNDARY = rf"(?:{_BODY_SECTION}\b|{_OTHER_MARKER})"
-_IDENTITY = re.compile(
-    r"^(?!(?:supplement|not|do|never|take|use|ask|consult|avoid|keep|stop|read|before|"
+_IDENTITY_DECLARATION = (
+    r"(?!(?:supplement|not|do|never|take|use|ask|consult|avoid|keep|stop|read|before|"
     r"after|warning|caution|directions?)\b)"
     r"(?![^;\n|]{0,80}\bnot[ \t]+(?:an?[ \t]+)?(?:dietary[ \t]+)?supplement\b)"
     r"(?![^;\n|]*\b(?:this|that|your|our|the)[ \t]+(?:[a-z0-9-]+[ \t]+)*supplement\b)"
     r"[a-z0-9][a-z0-9 '&(),+./-]{0,79}[ \t]+supplement"
-    r"(?:[ \t]+with[ \t]+[^;\n|]+)?[ \t]*(?:[.;|]|$)",
-    re.IGNORECASE,
+    r"(?:[ \t]+with[ \t]+[^;\n|]+)?"
+)
+_IDENTITY = re.compile(rf"^{_IDENTITY_DECLARATION}[ \t]*(?:[.;|]|$)", re.IGNORECASE)
+_PAIRED_IDENTITY = re.compile(
+    rf"^[ \t]*(?!(?:as|for|if)\b)(?P<identity>{_IDENTITY_DECLARATION})"
+    r"[ \t]*(?:[,;|][ \t]*|\.?[ \t]*\n[ \t]*)",
+    _LINE_FLAGS,
 )
 _SERVING_LABEL = r"serv(?:ing|\.)?[ \t]+size"
 _AMOUNT_LABEL = (
@@ -158,7 +166,10 @@ _FACTS_HEADING = (
     rf"(?=[ \t]*(?:[:;|]|$)|[ \t]+(?:{_SERVING_LABEL}|{_AMOUNT_LABEL})\b)"
 )
 _FACTS_TITLE = re.compile(rf"^[ \t]*{_FACTS_HEADING}", _LINE_FLAGS)
-_BODY_HEADING = re.compile(rf"^[ \t]*(?:{_BODY_BOUNDARY}|{_FACTS_HEADING}|{_INGREDIENT_SECTION})", re.IGNORECASE)
+_BODY_HEADING = re.compile(
+    rf"^[ \t]*(?:{_BODY_BOUNDARY}|{_FACTS_HEADING}|{_FACTS_IMAGE_MARKER}|{_INGREDIENT_SECTION})",
+    re.IGNORECASE,
+)
 _ROW_START = r"(?:^|[:;|])[ \t]*"
 _APPROXIMATE = r"(?:(?:about|approx(?:imately)?\.?)[ \t]+)?"
 _SERVING_EQUIVALENT = (
@@ -200,7 +211,7 @@ _WRAPPED_INGREDIENTS_LIST = (
     rf"(?=[^\s:;|])(?!{_FACTS_COLUMN_START})."
 )
 _FACTS_END = re.compile(
-    rf"{_ROW_START}(?:{_BODY_BOUNDARY}|{_FACTS_HEADING}|{_FRONT_MARKER}|{_INGREDIENTS_WITH_TEXT}|"
+    rf"{_ROW_START}(?:{_BODY_BOUNDARY}|{_FACTS_HEADING}|{_FACTS_IMAGE_MARKER}|{_FRONT_MARKER}|{_INGREDIENTS_WITH_TEXT}|"
     rf"{_WRAPPED_INGREDIENTS_LIST})",
     _LINE_FLAGS,
 )
@@ -327,6 +338,26 @@ def _front_lines(text: str) -> Iterator[tuple[str, int, bool]]:
         offset += len(line) + 1
 
 
+def _paired_declaration(text: str) -> Optional[tuple[Span, re.Match]]:
+    # A paired declaration can identify the front panel in an unmarked transcript.
+    in_other_panel = False
+    offset = 0
+    for line in text.split("\n"):
+        if _FRONT_HEADING.fullmatch(line):
+            in_other_panel = False
+        elif _OTHER_HEADING.match(line):
+            in_other_panel = True
+        elif not in_other_panel and not _BODY_HEADING.match(line):
+            identity = _PAIRED_IDENTITY.match(text, offset)
+            if identity:
+                for pattern in (_EXPLICIT_NET, _SUFFIX_NET, _BARE_NET):
+                    quantity = pattern.match(text, identity.end())
+                    if quantity and is_positive_quantity(quantity["quantity"]):
+                        return identity.span("identity"), quantity
+        offset += len(line) + 1
+    return None
+
+
 def _match_identity(text: str) -> tuple[str, tuple[tuple[int, int], ...]]:
     for line, offset, _ in _front_lines(text):
         stripped = line.lstrip(" \t")
@@ -334,6 +365,9 @@ def _match_identity(text: str) -> tuple[str, tuple[tuple[int, int], ...]]:
         if match:
             offset += len(line) - len(stripped)
             return "present", ((offset + match.start(), offset + match.end()),)
+    paired = _paired_declaration(text)
+    if paired:
+        return "present", (paired[0],)
     return "missing", ()
 
 
@@ -374,6 +408,10 @@ def _match_net_quantity(text: str) -> tuple[str, tuple[tuple[int, int], ...]]:
             match = pattern.match(text, offset)
             if match and is_positive_quantity(match["quantity"]):
                 return "review", (match.span(),)
+    paired = _paired_declaration(text)
+    if paired:
+        _, match = paired
+        return ("review" if _net_pair_conflicts(match) else "present"), (match.span(),)
     return ("review", ambiguous) if ambiguous else ("missing", ())
 
 
@@ -588,8 +626,9 @@ RULES = (
         "of its dietary ingredient type or name with the word supplement.",
         (_cfr("101.3", "(d), (g)"), _guide("ii", "identity-statement", "questions 1-5")),
         matcher=_match_identity,
-        context="The checker looks for an identity before the first body section or under a front-panel "
-        "heading. Check that the descriptor is appropriate and appears prominently on each principal display panel.",
+        context="The checker looks for an identity before the first body section, under a front-panel heading, "
+        "or next to a package quantity in an unmarked transcript. Check that the descriptor is appropriate "
+        "and appears prominently on each principal display panel.",
     ),
     Rule(
         "US-NET-QUANTITY",
@@ -597,7 +636,8 @@ RULES = (
         "Look for a count, weight, or volume declaration for the whole package.",
         (_cfr("101.7", "(a), (f)-(j)"), _guide("iii", "net-quantity-contents", "questions 1-3, 9")),
         matcher=_match_net_quantity,
-        context="Transcribe the declaration before the first body section or under a front-panel marker. "
+        context="Transcribe the declaration before the first body section, under a front-panel marker, "
+        "or next to the statement of identity in an unmarked transcript. "
         "Mark the front panel for metric-first paired volume. Weight without a net declaration needs "
         "review. Check the actual amount, placement, type size and required units. The older FDA guide cites "
         "former 21 CFR 101.105, now 21 CFR 101.7.",
@@ -780,3 +820,26 @@ RULES = (
         priority_manual=True,
     ),
 )
+
+
+_FACTS_ROW_RULES = frozenset({"US-SERVING-SIZE", "US-AMOUNT-HEADING"})
+_FACTS_IMAGE_RULE = Rule(
+    "US-FACTS-IMAGE",
+    "Supplement Facts image",
+    "The Supplement Facts panel is an image. Check it by eye for the title, serving size and per-serving amount heading.",
+    (_facts("(a), (b)(1)-(3), and (e)(1)"), _guide("iv", "nutrition-labeling", "questions 1, 4-5, 16-18, 35")),
+    manual_group="Label and packaging",
+)
+
+
+def evaluate_transcript(text: str) -> tuple[Finding, ...]:
+    findings = evaluate(text, RULES)
+    if any(finding.rule.id in _FACTS_ROW_RULES and finding.status != "missing" for finding in findings):
+        return findings
+    if not any(_FACTS_IMAGE_HEADING.fullmatch(line) for line in text.splitlines()):
+        return findings
+    image = Finding(_FACTS_IMAGE_RULE, "review", ())
+    return tuple(
+        image if finding.rule.id == "US-FACTS-TITLE" else finding
+        for finding in findings if finding.rule.id not in _FACTS_ROW_RULES
+    )

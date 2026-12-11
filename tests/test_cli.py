@@ -41,6 +41,48 @@ def test_cli_summarizes_transcript_findings_and_points_to_reports(tmp_path, exam
     ]
 
 
+@pytest.mark.parametrize("caption", ["Supplement Facts", "Supplement Facts-Vitamin D3 Softgels"])
+def test_cli_reports_one_manual_check_for_a_supplement_facts_image(tmp_path, caption):
+    label = tmp_path / "label.txt"
+    label.write_text(
+        "Dietary Supplement\n100 Softgels\n"
+        f"{caption}\n[Supplement Facts image]\n"
+        "Other Ingredients: Gelatin.\nQuestions or Comments? Call 1-844-555-0147\n",
+        encoding="utf-8",
+    )
+    output = tmp_path / "reports"
+
+    run = run_cli("us", label, output)
+
+    assert run.returncode == 0, run.stderr
+    assert "Checks with no matching text: 0. Checks with ambiguous matches: 1." in run.stdout
+    markdown = (output / "report.md").read_text(encoding="utf-8")
+    pdf_text = "\n".join(page.extract_text() for page in PdfReader(output / "report.pdf").pages)
+    for report in (markdown, pdf_text):
+        assert report.count("The Supplement Facts panel is an image. Check it by eye") == 1
+        assert "Cue found: 2 | Cue not found: 0 | Manual review: 13" in report
+        assert "Ambiguous cues: 1 | Routine checks: 12" in report
+        for rule_id in ("US-FACTS-TITLE", "US-SERVING-SIZE", "US-AMOUNT-HEADING"):
+            assert rule_id not in report
+
+
+def test_cli_keeps_text_checks_when_the_facts_panel_is_also_transcribed(tmp_path):
+    label = tmp_path / "label.txt"
+    label.write_text(
+        "[Supplement Facts image]\nSupplement Facts\nServing Size 1 softgel\nAmount Per Serving\n",
+        encoding="utf-8",
+    )
+    output = tmp_path / "reports"
+
+    run = run_cli("us", label, output)
+
+    assert run.returncode == 0, run.stderr
+    markdown = (output / "report.md").read_text(encoding="utf-8")
+    assert "### US-SERVING-SIZE | Serving size\n\n**Cue found**" in markdown
+    assert "### US-AMOUNT-HEADING | Per-serving amount heading\n\n**Cue found**" in markdown
+    assert "The Supplement Facts panel is an image" not in markdown
+
+
 @pytest.mark.parametrize(("market", "rules"), [("ca", canada.RULES), ("us", us.RULES)])
 def test_cli_writes_both_formats_with_an_official_source_for_each_rule(tmp_path, market, rules):
     label = ROOT / "examples" / "inputs" / f"{market}-gaps.txt"

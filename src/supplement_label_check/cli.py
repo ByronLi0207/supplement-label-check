@@ -67,8 +67,9 @@ def _read_transcript(path: Path) -> str:
 def _check_text(market: str, text: str, review_id: Optional[str] = None) -> Report:
     market_name, scope, rules = MARKETS[market]
     mismatch, divided_daily = compare_serving_dose(text, market)
+    findings = us.evaluate_transcript(text) if market == "us" else evaluate(text, rules)
     return Report(
-        market_name, scope, evaluate(text, rules), review_id=review_id,
+        market_name, scope, findings, review_id=review_id,
         serving_dose_mismatch=mismatch, serving_dose_divided_daily=divided_daily,
     )
 
