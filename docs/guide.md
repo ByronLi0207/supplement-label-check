@@ -237,7 +237,7 @@ Export the proof, approved master, and due list as UTF-8 CSV files. Export headi
 
 Keep SKU and revision columns as text to preserve leading zeros. Use one due-list row per SKU and revision. Keep each amount separate from its unit, such as `400` and `mcg DFE`. Use the same units in the proof and approved master.
 
-Copy the [sample column map](../examples/weekly-column-map.csv) and set one row per heading you want to keep. Use `proof`, `approved`, or `scope` in `Export`. Enter the export heading in `Source Column` and the comparison heading in `CSV Column`. The command matches headings regardless of case or extra spaces and skips unmapped columns. It keeps the ID text, removes thousands separators from numbers, and writes due dates as `YYYY-MM-DD`.
+Copy the [sample column map](../examples/weekly-column-map.csv) and set one row per heading you want to keep. Use `proof`, `approved`, or `scope` in `Export`. Copy the export heading and its punctuation into `Source Column` and use the comparison heading in `CSV Column`. The command matches headings regardless of case or extra spaces and skips unmapped columns. It keeps the ID text, removes thousands separators from numbers, and writes due dates as `YYYY-MM-DD`. Format day-first dates as `yyyy-mm-dd` in the workbook before exporting. For example, export 10 December 2026 as `2026-12-10` because `10/12/2026` is read as October 12.
 
 Run this from the root of a clone with the synthetic [proof export](../examples/weekly-raw-proof.csv), [approved master](../examples/weekly-raw-approved.csv), and [due list](../examples/weekly-raw-scope.csv).
 
@@ -254,7 +254,7 @@ In `proof.csv`, SKU `004226` keeps its leading zeros and the quoted `"1,250.5"` 
 
 #### Report weekly proof status
 
-Add `--proof-status` to the weekly comparison to get one row per expected SKU and revision. The comparison checks ingredients, amounts per serving and their units, capsules per bottle, supplied capsules per serving, and supplied numeric %DV. Include `Due Date` in the due list to carry the deadline into the report. Use `YYYY-MM-DD`, `YYYY/M/D`, or US month-first `M/D/YYYY` or `M-D-YYYY`. The report writes dates as `YYYY-MM-DD`.
+Add `--proof-status` to the weekly comparison to get one row per expected SKU and revision. The comparison checks ingredients, amounts per serving and their units, capsules per bottle, supplied capsules per serving, and supplied numeric %DV. Include `Due Date` in the due list to carry the deadline into the report. Use `YYYY-MM-DD`, `YYYY/M/D`, or US month-first `M/D/YYYY` or `M-D-YYYY`. Convert day-first dates to `YYYY-MM-DD` in the source workbook before exporting. The report writes dates as `YYYY-MM-DD`.
 
 The report uses the supplier and artwork file from the due list when supplied. For a received proof, blank values can come from the proof export or artwork register. For a missing proof, `Artwork File` is the expected file from the due list. Import identifier columns as Text in Excel to keep leading zeros.
 
@@ -282,7 +282,7 @@ A received proof without a matching approved spec shows `Approved specs missing`
 
 #### Write both weekly handoff tables
 
-Use `--weekly-handoff` with `--scope` to write both reports in the same run. Join the tables on `SKU` and `Revision`. Filter the status table for `Proof not received` to follow up with suppliers and `Approved specs missing` to ask for the approved master record. Use the difference rows with proof and approved values to review corrections.
+Use `--weekly-handoff` with `--scope` to write both reports in the same run. Join the tables on `SKU` and `Revision`. Filter the status table for `Proof not received` to follow up with suppliers and `Approved specs missing` to ask for the approved master record. Use the difference rows with proof and approved values to review corrections. Exit code `1` means both reports were written and contain items to follow up.
 
 Run this after the [export preparation example](#prepare-the-three-csv-exports). The prepared files include `Serving Size (capsules)` on both sides.
 

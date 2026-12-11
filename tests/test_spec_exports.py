@@ -101,7 +101,7 @@ def test_prepare_specs_skips_unmapped_headers(
     (2, "12/11/2026", "02/29/2026", "line 3, column 'Proof Due'", "Enter a calendar date"),
     (3, "proof,Proof Rev,Artwork Rev", "proof,Proof Rev,SKU", "line 3, column 'CSV Column'", "already mapped"),
     (3, "proof,Proof Rev,Artwork Rev\n", "", "line 1, column 'CSV Column'", "Add a row for 'Artwork Rev'"),
-    (3, "Export,Source Column,CSV Column", "Export,Source Column,CSV Column,", "line 1, column '4'", "Add a column name"),
+    (3, "Export,Source Column,CSV Column", "Export,,CSV Column", "line 1, column '2'", "Add a column name"),
 ])
 def test_prepare_export_locates_corrections(weekly_exports, file_index, old, new, location, hint):
     path = weekly_exports[file_index]
@@ -112,3 +112,57 @@ def test_prepare_export_locates_corrections(weekly_exports, file_index, old, new
 
     assert f"{path}, {location}" in str(caught.value)
     assert hint in str(caught.value)
+
+
+@pytest.mark.parametrize("extra_value", ["", "review"])
+def test_prepare_specs_checks_unnamed_trailing_map_columns(weekly_exports, extra_value):
+    column_map = weekly_exports[-1]
+    expected = prepare_spec_exports(*weekly_exports)
+    header, first, *rows = column_map.read_text(encoding="utf-8").splitlines()
+    column_map.write_bytes(
+        ("\r\n".join([header + ",,", first + f",,{extra_value}", *(row + ",," for row in rows)]) + "\r\n")
+        .encode("utf-8-sig")
+    )
+
+    if extra_value:
+        with pytest.raises(ValueError, match=r"line 2, column '5'.*Add a header or clear this cell"):
+            prepare_spec_exports(*weekly_exports)
+    else:
+        assert prepare_spec_exports(*weekly_exports) == expected
+
+
+@pytest.mark.parametrize(("old", "new", "location", "hint"), [
+    ("proof,Item No,SKU", "proof,Item Number,SKU", "line 1, column 'Item Number'",
+     "Set Source Column to a heading in the export"),
+    ("proof,Item No,SKU", "proof,Item No,Item No.", "line 2, column 'CSV Column'",
+     "Use one of SKU, Artwork Rev, Supplier, Artwork File"),
+])
+def test_prepare_specs_lists_headings_to_repair_a_map(weekly_exports, old, new, location, hint):
+    column_map = weekly_exports[-1]
+    source = column_map.read_text(encoding="utf-8")
+    assert old in source
+    column_map.write_text(source.replace(old, new), encoding="utf-8")
+
+    with pytest.raises(ValueError) as caught:
+        prepare_spec_exports(*weekly_exports)
+
+    message = str(caught.value)
+    assert location in message
+    assert hint in message
+    if new.startswith("proof,Item Number"):
+        assert "'Item No'" in message
+        assert "'Proof Rev'" in message
+
+
+@pytest.mark.parametrize("date", ["11/12/26", "14/12/2026"])
+def test_prepare_specs_explains_how_to_export_day_first_dates(weekly_exports, date):
+    scope = weekly_exports[2]
+    source = scope.read_text(encoding="utf-8")
+    scope.write_text(source.replace("12/11/2026", date), encoding="utf-8")
+
+    with pytest.raises(ValueError) as caught:
+        prepare_spec_exports(*weekly_exports)
+
+    assert "line 3, column 'Proof Due'" in str(caught.value)
+    assert date in str(caught.value)
+    assert "Format day-first dates as YYYY-MM-DD before exporting" in str(caught.value)

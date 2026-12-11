@@ -461,6 +461,47 @@ def test_proof_status_rejects_invalid_dates_without_changing_the_difference_repo
     assert read_differences(tmp_path) == []
 
 
+@pytest.mark.parametrize("extra_value", ["", "unexpected note"])
+def test_weekly_handoff_checks_unnamed_trailing_columns(tmp_path, capsys, extra_value):
+    scope = tmp_path / "due.csv"
+    scope.write_bytes(
+        ("SKU,Artwork Rev,Due Date,,\r\n" f"001,R03,2026-12-10,,{extra_value}\r\n").encode("utf-8-sig")
+    )
+    proof = "\ufeff" + HEADER + ",Artwork Rev,\r\n001,01,Iron,18,mg,100,60,R03,\r\n"
+    approved = "\ufeff" + HEADER + ",\r\n001,01,Iron,24,mg,133,60,\r\n"
+    result = check_specs(tmp_path, proof, approved, "--scope", str(scope), "--weekly-handoff")
+
+    if extra_value:
+        assert result == 2
+        error = capsys.readouterr().err
+        assert "due.csv, line 2, column '5'" in error
+        assert "Add a header or clear this cell" in error
+        assert not (tmp_path / "out").exists()
+    else:
+        assert result == 1
+        status = (tmp_path / "out" / "proof-status.csv").read_text(encoding="utf-8-sig")
+        assert "001,R03,2026-12-10,Differences found" in status
+        difference, = read_differences(tmp_path)
+        assert (difference["Proof"], difference["Approved"]) == ("18 mg (100% DV)", "24 mg (133% DV)")
+
+
+@pytest.mark.parametrize(("scope_header", "expected_file", "missing"), [
+    ("Item No.,Artwork Revision", "due.csv", "SKU"),
+    ("SKU,Artwork Revision", "proof.csv", "SKU, Ingredient ID, Amount per Serving, Unit, Net Contents (capsules)"),
+])
+def test_compare_specs_lists_expected_headers_for_raw_exports(tmp_path, capsys, scope_header, expected_file, missing):
+    scope = tmp_path / "due.csv"
+    scope.write_text(scope_header + "\n001,R03\n", encoding="utf-8-sig")
+    proof = "Item No.,Component Code,Declared / Serving,UoM,Pack Count,Artwork Revision\n001,01,18,mg,60,R03\n"
+    approved = HEADER + "\n001,01,Iron,24,mg,133,60\n"
+
+    assert check_specs(tmp_path, proof, approved, "--scope", str(scope), "--weekly-handoff") == 2
+    error = capsys.readouterr().err
+    assert f"{expected_file}, line 1" in error
+    assert f"Missing required headings {missing}." in error
+    assert "prepare-specs" in error
+
+
 def test_proof_status_requires_scope(tmp_path, capsys):
     with pytest.raises(SystemExit) as error:
         check_specs(tmp_path, HEADER + "\n", HEADER + "\n", "--proof-status")

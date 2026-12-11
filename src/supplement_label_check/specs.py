@@ -6,7 +6,7 @@ from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
 import re
-from typing import Iterator, Optional
+from typing import Iterator, Optional, TextIO
 
 from .batch import _records
 from .reports import _PACKAGE_VERSION
@@ -35,7 +35,7 @@ _SERVING_CHECK = "Capsules per Serving"
 _DAILY_VALUE = "%dv"
 _INGREDIENT_ID = "ingredient id"
 _APPROVED_SPEC_ID = "approved spec id"
-_SPEC_HEADERS = ("sku", _INGREDIENT_ID, _AMOUNT, "unit", _COUNT)
+_SPEC_HEADERS = ("SKU", "Ingredient ID", "Amount per Serving", "Unit", "Net Contents (capsules)")
 _ARTWORK_FIELDS = ("supplier", "artwork file", "artwork date")
 _NUMBER = re.compile(r"(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)(?:\.[0-9]+)?|\.[0-9]+")
 
@@ -59,25 +59,57 @@ class _Row:
         return ValueError(f"{self.path}, line {self.line}, column {column!r}: {message}")
 
 
+def _spec_csv_header(
+    file: TextIO, path: Path,
+) -> tuple[int, list[str], Iterator[tuple[int, list[str]]]]:
+    records = _records(file, path)
+    line, header = next(records, (1, []))
+    original_width = len(header)
+    while header and not header[-1].strip():
+        header.pop()
+    named_width = len(header)
+    if named_width == original_width:
+        return line, header, records
+
+    def data_rows() -> Iterator[tuple[int, list[str]]]:
+        for row_line, cells in records:
+            row = _Row(path, row_line, {}, {})
+            if len(cells) > original_width:
+                raise row.error(str(original_width + 1), "unexpected field. Quote values that contain commas.")
+            for index, value in enumerate(cells[named_width:], start=named_width + 1):
+                if value.strip():
+                    raise row.error(str(index), "value in an unnamed column. Add a header or clear this cell.")
+            yield row_line, cells[:named_width]
+
+    return line, header, data_rows()
+
+
+def _spec_header_name(cell: str, *, weekly: bool) -> str:
+    name = _normalized(cell)
+    if name in ("artwork rev", "artwork revision", "version"):
+        return "revision"
+    if weekly and name == "bottle count":
+        return _COUNT
+    return name
+
+
 def _read_csv(path: Path, required: tuple[str, ...], *, weekly: bool = False) -> Iterator[_Row]:
     with path.open(encoding="utf-8-sig", errors="surrogateescape", newline="") as file:
-        records = _records(file, path)
-        line, header = next(records, (1, []))
+        line, header, records = _spec_csv_header(file, path)
         headers = {}
         for index, cell in enumerate(header, start=1):
-            name = _normalized(cell)
-            if name in ("artwork rev", "artwork revision", "version"):
-                name = "revision"
-            if weekly and name == "bottle count":
-                name = _COUNT
+            name = _spec_header_name(cell, weekly=weekly)
             if not name:
                 raise ValueError(f"{path}, line {line}, column {index}: empty header. Add a column name.")
             if name in headers:
                 raise ValueError(f"{path}, line {line}, column {index}: duplicate header {cell!r}. Keep one column.")
             headers[name] = cell.strip()
-        for name in required:
-            if name not in headers:
-                raise ValueError(f"{path}, line {line}, column {name!r}: missing header. Add this column.")
+        missing = [column for column in required if _spec_header_name(column, weekly=weekly) not in headers]
+        if missing:
+            raise ValueError(
+                f"{path}, line {line}. Missing required headings {', '.join(missing)}. "
+                "Rename the CSV headings or use prepare-specs for proof, approved, and due-list exports."
+            )
         for row_line, cells in records:
             row = _Row(path, row_line, dict(zip(headers, cells)), headers)
             if len(cells) < len(headers):
@@ -113,7 +145,11 @@ def _due_date(row: _Row) -> str:
             return datetime.strptime(value, date_format).date().isoformat()
         except ValueError:
             continue
-    raise row.error("due date", "invalid date. Enter a calendar date as YYYY-MM-DD or M/D/YYYY.")
+    raise row.error(
+        "due date",
+        f"invalid date {value!r}. Enter a calendar date with a four-digit year. "
+        "Format day-first dates as YYYY-MM-DD before exporting. Month-first dates use M/D/YYYY or M-D-YYYY.",
+    )
 
 
 def _daily_value(row: Optional[_Row]) -> Optional[Decimal]:
@@ -127,7 +163,7 @@ def _daily_value(row: Optional[_Row]) -> Optional[Decimal]:
 
 def _read_artwork(path: Path) -> dict[str, dict[str, _Row]]:
     register = defaultdict(dict)
-    for row in _read_csv(path, ("sku", "revision")):
+    for row in _read_csv(path, ("SKU", "Artwork Rev")):
         sku = _required_value(row, "sku")
         revision = _required_value(row, "revision")
         if revision in register[sku]:

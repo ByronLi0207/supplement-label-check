@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Optional
 
 from .batch import _records
-from .specs import _Row, _daily_value, _due_date, _normalized, _number, _required_value
+from .specs import _Row, _daily_value, _due_date, _normalized, _number, _required_value, _spec_csv_header
 
 
 _PRODUCT_COLUMNS = (
@@ -53,10 +53,13 @@ def _data_row(
 @contextmanager
 def _open_csv(
     path: Path, *, mapped: Optional[set[str]] = None,
-) -> Iterator[tuple[_Row, Iterator[_Row]]]:
+) -> Iterator[tuple[_Row, list[str], Iterator[_Row]]]:
     with path.open(encoding="utf-8-sig", errors="surrogateescape", newline="") as file:
-        records = _records(file, path)
-        line, cells = next(records, (1, []))
+        if mapped is None:
+            line, cells, records = _spec_csv_header(file, path)
+        else:
+            records = _records(file, path)
+            line, cells = next(records, (1, []))
         columns = [(_normalized(cell), cell) for cell in cells]
         headers = {}
         header = _Row(path, line, {}, headers)
@@ -68,14 +71,14 @@ def _open_csv(
             if name in headers:
                 raise header.error(str(index), f"duplicate header {cell!r}. Keep one column.")
             headers[name] = cell.strip()
-        yield header, (_data_row(path, line, cells, headers, columns) for line, cells in records)
+        yield header, cells, (_data_row(path, line, cells, headers, columns) for line, cells in records)
 
 
 def _column_map(path: Path) -> dict[str, dict[str, _Row]]:
     mapping: dict[str, dict[str, _Row]] = {export: {} for export in _COLUMNS}
     used: dict[str, set[str]] = {export: set() for export in _COLUMNS}
     allowed = {export: {_normalized(column) for column in columns} for export, columns in _COLUMNS.items()}
-    with _open_csv(path) as (header, rows):
+    with _open_csv(path) as (header, _, rows):
         for column in _MAP_COLUMNS:
             if column not in header.headers:
                 raise header.error(column, "missing heading. Use Export, Source Column, and CSV Column.")
@@ -84,10 +87,14 @@ def _column_map(path: Path) -> dict[str, dict[str, _Row]]:
             if export not in mapping:
                 raise row.error("export", "unknown export. Enter proof, approved, or scope.")
             source = _normalized(_required_value(row, "source column"))
-            target = _normalized(_required_value(row, "csv column"))
+            target_name = _required_value(row, "csv column")
+            target = _normalized(target_name)
             target = _ALIASES.get(target, target)
             if target not in allowed[export]:
-                raise row.error("csv column", f"unknown heading for {export}. Use a heading from the usage guide.")
+                raise row.error(
+                    "csv column",
+                    f"unknown heading {target_name!r} for {export}. Use one of {', '.join(_COLUMNS[export])}.",
+                )
             if target in mapping[export]:
                 first = mapping[export][target].line
                 raise row.error("csv column", f"heading is already mapped at line {first}. Keep one mapping.")
@@ -124,13 +131,15 @@ def _prepare_export(path: Path, export: str, mapping: dict[str, _Row]) -> tuple[
     writer = csv.writer(output)
     writer.writerow(columns)
     count = 0
-    with _open_csv(path, mapped=set(sources.values())) as (header, rows):
+    with _open_csv(path, mapped=set(sources.values())) as (header, headings, rows):
         for target, source in sources.items():
             if source not in header.headers:
                 map_row = mapping[target]
+                available = ", ".join(repr(heading.strip()) for heading in headings if heading.strip())
                 raise header.error(
                     map_row.get("source column"),
-                    f"heading for {target!r} not found. Fix the map at {map_row.path}, line {map_row.line}.",
+                    f"source heading not found. Fix the map at {map_row.path}, line {map_row.line}. "
+                    f"Set Source Column to a heading in the export ({available or 'no headings found'}).",
                 )
         mapped_headers = {target: header.headers[source] for target, source in sources.items()}
         names = [_normalized(column) for column in columns]
