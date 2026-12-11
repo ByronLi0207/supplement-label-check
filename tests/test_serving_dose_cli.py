@@ -49,6 +49,30 @@ def test_details_puts_both_quoted_lines_in_stdout(tmp_path):
     assert "Directions (line 12):" in run.stdout and DIRECTIONS_TEXT in run.stdout
 
 
+@pytest.mark.parametrize("schedule", [
+    " (one in the morning and one in the evening)",
+    "; take one with breakfast and one with dinner",
+    "; take 1 capsule with breakfast and 1 capsule with dinner",
+])
+def test_split_daily_directions_explain_skipped_comparison(tmp_path, schedule):
+    label = tmp_path / "label.txt"
+    label.write_text(
+        "Supplement Facts\nServing Size 1 Capsule\n"
+        f"Directions: Adults take 2 capsules daily{schedule}.\n",
+        encoding="utf-8",
+    )
+
+    run = run_cli(tmp_path, "us", label, "--output-dir", "report", "--details")
+
+    assert run.returncode == 0, run.stderr
+    output = tmp_path / "report"
+    markdown = (output / "report.md").read_text(encoding="utf-8")
+    pdf = PdfReader(output / "report.pdf").pages[0].extract_text()
+    for result in (run.stdout, markdown, pdf):
+        assert "Serving size and directions conflict" not in result
+        assert "Serving size and directions not compared. Directions give a divided daily total." in result
+
+
 @pytest.mark.parametrize("quantity", ["⅓", "⅐", "1↉", "1⁄3"])
 def test_pdf_first_page_preserves_fraction_in_dose_evidence(tmp_path, quantity):
     directions = f"Directions: Adults take {quantity} tablets with dinner."

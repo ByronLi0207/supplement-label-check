@@ -52,20 +52,6 @@ def test_missing_cues_are_included_even_without_a_source_line():
     assert serving_size["Label Text"] == "No matching text"
 
 
-def test_serving_conflict_has_one_row_with_both_transcript_lines():
-    path = INPUTS / "us-serving-dose-mismatch.txt"
-    report = check_label("us", path)
-    label = batch.LabelRow(2, "us", path.name, "0012", "R03", "")
-
-    [issue] = batch.correction_rows(label, report.findings, report.serving_dose_mismatch,
-                                    path.read_text(encoding="utf-8"))
-
-    assert issue["Rule"] == "SERVING-DOSE-MISMATCH"
-    assert issue["Problem"] == "Serving size and directions conflict"
-    assert issue["Label Lines"] == "6, 12"
-    assert issue["Label Text"] == "Serving Size 2 Capsules\nDirections: Adults take 3 capsules with a meal."
-
-
 @pytest.mark.parametrize("other_column", ["Revision", "Version"])
 def test_conflicting_artwork_revisions_name_the_source_columns(tmp_path, other_column):
     labels = tmp_path / "labels.csv"

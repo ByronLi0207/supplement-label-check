@@ -8,8 +8,6 @@ Supplement Label Check turns a plain-text Canadian natural health product or US 
 
 Use it to organize a draft label review before handing the label and product records to a qualified reviewer. Each finding shows what to check and the official source and date consulted. The report includes line ranges for the first qualifying evidence when available. The checker runs locally after installation and sends no label text across the network. When the serving size and directions conflict, the reports and batch summaries include both excerpts.
 
-The fictional US report finds the Amount Per Serving heading at line 4. It flags the Serving Size cue as missing so a reviewer can compare the directions with the original label. [Markdown report](../examples/reports/us-gaps.md) · [Full PDF](../examples/reports/us-gaps.pdf)
-
 ## Installation
 
 Requires Python 3.9 or later. From a checkout of this repository, install into an activated virtual environment:
@@ -283,7 +281,7 @@ These transcript lines are the source of the US example above. Line numbers are 
 5  Magnesium (as magnesium citrate)    120 mg
 ```
 
-The reviewer can use the line 4 reference to locate the panel and compare the serving size and per-serving amounts with the original artwork and product directions. `First cue match` identifies qualifying evidence. `Partial cue evidence` identifies a matching part of a missing cue, and `Evidence for manual review` points to uncertain or conflicting context. In the complete Canadian example, the ingredient heading and its quantity span lines 10–11. Send the report, transcript and original artwork together to support that review. [US serving size finding](../examples/reports/us-gaps.md#rule-us-serving-size)
+The US report finds the Amount Per Serving heading at line 4 and flags a missing Serving Size cue. Compare the serving size and per-serving amounts with the original artwork and product directions. `First cue match` identifies qualifying evidence. `Partial cue evidence` identifies a matching part of a missing cue, and `Evidence for manual review` points to uncertain or conflicting context. In the complete Canadian example, the ingredient heading and its quantity span lines 10–11. Send the report, transcript and original artwork together to support that review. [US serving size finding](../examples/reports/us-gaps.md#rule-us-serving-size)
 
 ## What is checked
 

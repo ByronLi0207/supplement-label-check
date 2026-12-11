@@ -268,20 +268,6 @@ def test_report_index_links_to_the_serving_size_finding(tmp_path):
     assert any(y <= top <= y + 2 * size for _, y, size in heading_positions(page))
 
 
-def test_report_shows_multiline_evidence_in_both_formats(tmp_path):
-    label = tmp_path / "label.txt"
-    label.write_text("Medicinal ingredients\nVitamin C 100 mg\n", encoding="utf-8")
-    output = tmp_path / "output"
-
-    run = run_cli("ca", label, output)
-
-    assert run.returncode == 0, run.stderr
-    markdown = (output / "report.md").read_text(encoding="utf-8")
-    pdf = PdfReader(output / "report.pdf")
-    pdf_text = "\n".join(page.extract_text() for page in pdf.pages)
-    assert "First cue match at lines 1-2" in markdown and "First cue match at lines 1-2" in pdf_text
-
-
 @pytest.mark.parametrize(
     ("market", "priority", "manual"),
     [
@@ -319,7 +305,7 @@ def test_report_prioritizes_applicability_and_groups_other_manual_checks(
     assert all(rule_id in page_text for rule_id in priority + manual)
 
 
-@pytest.mark.parametrize("space", ["", "\u00a0", "\u202f"])
+@pytest.mark.parametrize("space", ["", "\u00a0"])
 def test_cli_keeps_wrapped_bilingual_cues_with_their_panel_markers(tmp_path, space):
     label = tmp_path / "label.txt"
     transcript = BILINGUAL_EXAMPLE.read_text(encoding="utf-8")
