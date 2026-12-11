@@ -1,6 +1,7 @@
 """Command line entry point for the two label checklists."""
 
 import argparse
+from collections import Counter
 from contextlib import ExitStack
 from pathlib import Path
 import re
@@ -186,16 +187,24 @@ def _compare_specs_main(argv) -> int:
     parser.add_argument("approved", metavar="approved-specs.csv", type=Path)
     parser.add_argument("--artwork-register", type=Path, help="CSV with SKU and artwork revision for the proof")
     parser.add_argument("--scope", type=Path, help="CSV with the SKU and artwork revision of each expected proof")
+    parser.add_argument("--proof-status", action="store_true",
+                        help="write one status row per expected proof instead of the differences table (requires --scope)")
     parser.add_argument("--check-dv", action="store_true", help="check supplied numeric %%DV (included with --scope)")
     parser.add_argument("--output-dir", required=True, type=Path, help="directory for the new comparison table")
     parser.add_argument("--format", choices=("csv", "markdown"), default="csv", help="table format (default: csv)")
     args = parser.parse_args(argv)
+    if args.proof_status and not args.scope:
+        parser.error("--proof-status requires --scope")
     try:
         rows, affected = specs.compare_specs(
             args.proof, args.approved, args.artwork_register, scope_csv=args.scope, check_dv=args.check_dv,
+            proof_status=args.proof_status,
         )
         sources = (args.proof, args.approved, args.scope) if args.scope else None
-        output = specs.difference_file(rows, args.format, scope_sources=sources)
+        if args.proof_status:
+            output = specs.proof_status_file(rows, args.format, sources, artwork_register=args.artwork_register)
+        else:
+            output = specs.difference_file(rows, args.format, scope_sources=sources)
         _write_outputs(args.output_dir, (output,))
     except FileExistsError as error:
         print(f"Error: output already exists at {error.filename}. Choose a different output directory.",
@@ -204,6 +213,12 @@ def _compare_specs_main(argv) -> int:
     except (OSError, ValueError) as error:
         print(f"Error: {error}", file=sys.stderr)
         return 2
+    if args.proof_status:
+        counts = Counter(row["Status"] for row in rows)
+        print(f"Proofs due: {len(rows)}. No differences in compared fields: {counts[specs.PROOF_MATCHES]}. "
+              f"Differences found: {counts[specs.PROOF_DIFFERS]}. Proofs not received: {counts[specs.PROOF_NOT_RECEIVED]}.")
+        print(f"See {args.output_dir / output[0]}.")
+        return int(bool(affected))
     missing = sum(row["Problem"] == specs.PROOF_NOT_RECEIVED for row in rows)
     missing_summary = f" Expected proofs missing: {missing}." if args.scope else ""
     print(f"Differences found: {len(rows) - missing}.{missing_summary} SKU and revision pairs affected: {affected}.")

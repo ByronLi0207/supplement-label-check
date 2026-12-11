@@ -347,6 +347,127 @@ def test_weekly_scope_rejects_conflicting_approved_spec_ids(tmp_path, capsys):
     assert not (tmp_path / "out").exists()
 
 
+def test_weekly_proof_status_covers_every_due_pair(tmp_path, capsys):
+    scope = tmp_path / "due.csv"
+    scope.write_text(
+        "  SKU , ArtWork  Rev ,Supplier,Artwork File, Due  Date \n\n"
+        "0007,R03,Draft Group 1,0007_R03.pdf,1/9/2026\n"
+        "0007,R04,,,2026-01-10\n"
+        "0008,R03,Draft Group 2,0008_R03.pdf,2026/1/11\n"
+        "0009,R02,Draft Group 3,0009_R02.pdf,1-12-2026\n"
+        "0010,R05,Draft Group 4,0010_R05.pdf,\n",
+        encoding="utf-8-sig",
+    )
+    header = HEADER.replace("Net Contents (capsules)", "Bottle Count")
+    assert check_specs(
+        tmp_path,
+        "\ufeff" + header + ",Artwork Rev,Supplier,Artwork File\n\n"
+        '0007,CA,Calcium,"1,250.0",mg,100%,60,R03,Old Vendor,old_name.pdf\n'
+        '0007,FO,Folate,400.0,mcg DFE,104%,60,R04,Démo Pack,0007_R04.pdf\n'
+        "0008,FO,Folate,400,mcg DFE,100,60,R02,,\n"
+        "0009,CA,Calcium,1250,mg,100,60,R02,,\n"
+        "0010,CA,Calcium,1000,mg,100,90,R05,,\n"
+        "0100,CA,Calcium,1250,mg,100,60,R01,,\n",
+        "\ufeff" + header + ",Artwork Rev,Approved Spec ID\n"
+        "0007,CA,Calcium,1250,MG,100,60,R03,S-007-3\n"
+        "0007,FO,Folate,400,mcg DFE,100%,60,R04,S-007-4\n"
+        "0008,FO,Folate,400,mcg DFE,100,60,R03,S-008-3\n"
+        "0010,CA,Calcium,1250,mg,100,60,R05,S-010-5\n",
+        "--scope", str(scope), "--proof-status",
+    ) == 1
+    out = tmp_path / "out" / "proof-status.csv"
+    assert list(out.parent.iterdir()) == [out]
+    assert out.read_bytes().startswith(b"\xef\xbb\xbf")
+    # By hand, R03's 1,250 mg equals 1250 mg and R04's 104% differs from 100%.
+    # 0008 only has an old proof, 0009 lacks a spec, and 0010 differs in both amount and count.
+    assert capsys.readouterr().out.replace("\\", "/").splitlines() == [
+        "Proofs due: 5. No differences in compared fields: 1. Differences found: 3. Proofs not received: 1.",
+        f"See {out.as_posix()}.",
+    ]
+    with out.open(encoding="utf-8-sig", newline="") as file:
+        header, *rows = csv.reader(file)
+    assert header == ["SKU", "Revision", "Supplier", "Artwork File", "Approved Spec ID", "Due Date", "Status"]
+    assert rows == [
+        ["0007", "R03", "Draft Group 1", "0007_R03.pdf", "S-007-3", "2026-01-09", "No differences in compared fields"],
+        ["0007", "R04", "Démo Pack", "0007_R04.pdf", "S-007-4", "2026-01-10", "Differences found"],
+        ["0008", "R03", "Draft Group 2", "0008_R03.pdf", "S-008-3", "2026-01-11", "Proof not received"],
+        ["0009", "R02", "Draft Group 3", "0009_R02.pdf", "", "2026-01-12", "Differences found"],
+        ["0010", "R05", "Draft Group 4", "0010_R05.pdf", "S-010-5", "", "Differences found"],
+    ]
+
+
+def test_missing_proof_status_uses_the_approved_spec_id_but_never_its_artwork_file(tmp_path):
+    scope = tmp_path / "due.csv"
+    scope.write_text("SKU,Revision\n001,R03\n", encoding="utf-8")
+    assert check_specs(
+        tmp_path,
+        HEADER + ",Artwork Rev\n",
+        HEADER + ",Approved Spec ID,Artwork File\n001,01,Iron,5,mg,20,60,S-001,approved_master.pdf\n",
+        "--scope", str(scope), "--proof-status",
+    ) == 1
+    report = tmp_path / "out" / "proof-status.csv"
+    assert report.read_text(encoding="utf-8-sig").splitlines() == [
+        "SKU,Revision,Approved Spec ID,Status", "001,R03,S-001,Proof not received",
+    ]
+
+
+@pytest.mark.parametrize("output_format", ["csv", "markdown"])
+def test_clean_proof_status_omits_empty_columns(tmp_path, output_format):
+    scope = tmp_path / "list.csv"
+    scope.write_text("SKU,Revision,Supplier,Artwork File,Due Date\n001,R03,,,\n", encoding="utf-8")
+    proof = HEADER + ",Artwork Rev\n001,01,Folate,400.00,mcg DFE,100%,60,R03\n"
+    options = ["--scope", str(scope), "--proof-status", "--format", output_format]
+    if output_format == "markdown":
+        register = tmp_path / "received.csv"
+        register.write_text("SKU,Revision\n001,R03\n", encoding="utf-8")
+        proof = HEADER + "\n001,01,Folate,400.00,mcg DFE,100%,60\n"
+        options.extend(["--artwork-register", str(register)])
+    assert check_specs(
+        tmp_path,
+        proof,
+        HEADER + "\n001,01,Folate,400,MCG DFE,100,60\n",
+        *options,
+    ) == 0
+    out = tmp_path / "out"
+    if output_format == "csv":
+        report = out / "proof-status.csv"
+        assert report.read_text(encoding="utf-8-sig").splitlines() == [
+            "SKU,Revision,Status", "001,R03,No differences in compared fields",
+        ]
+    else:
+        report = out / "proof-status.md"
+        context, table = report.read_text(encoding="utf-8").split("| SKU |", 1)
+        assert all(source in context for source in ("proof.csv", "approved.csv", "list.csv", "received.csv"))
+        assert "Supplement Label Check " in context
+        assert "per serving" in context and "capsules per bottle" in context and "numeric %DV" in context
+        assert "YYYY-MM-DD" in context
+        assert table.splitlines()[0] == " Revision | Status |"
+        assert "| 001 | R03 | No differences in compared fields |" in table
+    assert list(out.iterdir()) == [report]
+
+
+def test_proof_status_rejects_invalid_dates_without_changing_the_difference_report(tmp_path, capsys):
+    scope = tmp_path / "due.csv"
+    scope.write_text("SKU,Revision,Due Date\n\n001,R03,2026-02-29\n", encoding="utf-8")
+    proof = HEADER + ",Artwork Rev\n001,01,Iron,5,mg,20,60,R03\n"
+    approved = HEADER + "\n001,01,Iron,5,mg,20,60\n"
+    assert check_specs(tmp_path, proof, approved, "--scope", str(scope), "--proof-status") == 2
+    error = capsys.readouterr().err
+    assert "due.csv, line 3, column 'Due Date'" in error and "YYYY-MM-DD" in error
+    assert not (tmp_path / "out").exists()
+
+    assert check_specs(tmp_path, proof, approved, "--scope", str(scope)) == 0
+    assert read_differences(tmp_path) == []
+
+
+def test_proof_status_requires_scope(tmp_path, capsys):
+    with pytest.raises(SystemExit) as error:
+        check_specs(tmp_path, HEADER + "\n", HEADER + "\n", "--proof-status")
+    assert error.value.code == 2
+    assert "--proof-status requires --scope" in capsys.readouterr().err
+    assert not (tmp_path / "out").exists()
+
+
 def test_check_dv_adds_only_numeric_percentage_changes_without_scope(tmp_path):
     assert check_specs(
         tmp_path,

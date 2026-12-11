@@ -2,6 +2,7 @@
 
 from collections import defaultdict
 from dataclasses import dataclass, field
+from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
 import re
@@ -22,7 +23,10 @@ _WEEKLY_FIELDS = (
     "SKU", "Revision", "Supplier", "Artwork File", "Approved Spec ID",
     "Ingredient ID", "Item", "Problem", "Proof", "Approved",
 )
+_PROOF_STATUS_FIELDS = ("SKU", "Revision", "Supplier", "Artwork File", "Approved Spec ID", "Due Date", "Status")
 PROOF_NOT_RECEIVED = "Proof not received"
+PROOF_DIFFERS = "Differences found"
+PROOF_MATCHES = "No differences in compared fields"
 _AMOUNT = "amount per serving"
 _COUNT = "net contents (capsules)"
 _DAILY_VALUE = "%dv"
@@ -95,6 +99,18 @@ def _number(row: _Row, name: str) -> Optional[Decimal]:
     if not _NUMBER.fullmatch(value):
         raise row.error(name, 'expected a nonnegative number. Use a decimal point and quote thousands, as in "1,250".')
     return Decimal(value.replace(",", ""))
+
+
+def _due_date(row: _Row) -> str:
+    value = row.get("due date").strip()
+    if not value:
+        return ""
+    for date_format in ("%Y-%m-%d", "%m/%d/%Y", "%Y/%m/%d", "%m-%d-%Y"):
+        try:
+            return datetime.strptime(value, date_format).date().isoformat()
+        except ValueError:
+            continue
+    raise row.error("due date", "invalid date. Enter a calendar date as YYYY-MM-DD or M/D/YYYY.")
 
 
 def _daily_value(row: Optional[_Row]) -> Optional[Decimal]:
@@ -308,8 +324,10 @@ def _package_difference(proof: Optional[_Product], approved: Optional[_Product])
 
 def compare_specs(
     proof_csv: Path, approved_csv: Path, artwork_register: Optional[Path],
-    *, scope_csv: Optional[Path] = None, check_dv: bool = False,
+    *, scope_csv: Optional[Path] = None, check_dv: bool = False, proof_status: bool = False,
 ) -> tuple[list[dict], int]:
+    if proof_status and scope_csv is None:
+        raise ValueError("--proof-status requires --scope.")
     register = _read_artwork(artwork_register) if artwork_register else None
     scope = _read_artwork(scope_csv) if scope_csv else None
     if scope is not None and not scope:
@@ -343,17 +361,50 @@ def compare_specs(
         }
         if due:
             common["Approved Spec ID"] = approved.spec_id if approved else ""
-            if not proof or not approved:
-                problem = PROOF_NOT_RECEIVED if not proof else "Approved specs missing"
-                rows.append({**common, "Check": "Artwork", "Problem": problem})
-                affected += 1
-                continue
-        first = len(rows)
-        ingredient_rows = _ingredient_differences(proof, approved, check_dv=check_dv or due is not None)
-        rows.extend({**common, **row, "Match By": ingredient_match} for row in ingredient_rows)
-        rows.extend({**common, **row, "Match By": match_by} for row in _package_difference(proof, approved))
-        affected += int(len(rows) > first)
+        if due and (not proof or not approved):
+            problem = PROOF_NOT_RECEIVED if not proof else "Approved specs missing"
+            differences = [{**common, "Check": "Artwork", "Problem": problem}]
+        else:
+            ingredient_rows = _ingredient_differences(proof, approved, check_dv=check_dv or due is not None)
+            differences = [{**common, **row, "Match By": ingredient_match} for row in ingredient_rows]
+            differences.extend({**common, **row, "Match By": match_by} for row in _package_difference(proof, approved))
+        affected += int(bool(differences))
+        if proof_status and due:
+            if not proof:
+                status = PROOF_NOT_RECEIVED
+            else:
+                status = PROOF_DIFFERS if differences else PROOF_MATCHES
+            rows.append({
+                **common,
+                "Artwork File": common["Artwork File"] if proof else due.get("artwork file").strip(),
+                "Due Date": _due_date(due),
+                "Status": status,
+            })
+        else:
+            rows.extend(differences)
     return rows, affected
+
+
+def proof_status_file(
+    rows: list[dict], output_format: str, scope_sources: tuple[Path, Path, Path],
+    *, artwork_register: Optional[Path] = None,
+) -> tuple[str, bytes]:
+    fields = _PROOF_STATUS_FIELDS
+    if output_format == "markdown":
+        fields = tuple(field for field in fields if any(row.get(field, "").strip() for row in rows))
+    name, content = table_file("proof-status", fields, rows, output_format)
+    if output_format == "markdown":
+        proof_file, approved_file, scope_file = (_markdown_cell(path.name) for path in scope_sources)
+        sources = f"**Proofs** {proof_file} · **Approved specs** {approved_file} · **Review list** {scope_file}"
+        if artwork_register:
+            sources += f" · **Artwork register** {_markdown_cell(artwork_register.name)}"
+        context = (
+            f"{sources}\n\nSupplement Label Check {_PACKAGE_VERSION}.\n\n"
+            "Compare amounts per serving in the units supplied, capsules per bottle, and supplied numeric %DV. "
+            "Due dates use YYYY-MM-DD.\n\n"
+        )
+        content = context.encode("utf-8") + content
+    return name, content
 
 
 def _value_with_unit(row: dict, side: str, common_unit: str) -> str:

@@ -210,6 +210,56 @@ See demo/weekly-specs/spec-differences.csv.
 
 For `DEMO-07/R03`, `AS-DEMO-07-02` lists 200 mg of calcium at 15% DV and 60 capsules per bottle. The proof shows 250 mg at 19% DV and 90 capsules per bottle. For `DEMO-12/R03`, only %DV changes, from 1042% to 1000%. The report lists `DEMO-18/R04` as `Proof not received`.
 
+#### Prepare the three CSV exports
+
+Rename the export headings to the CSV headings below, then save the proof export, approved master, and due list as UTF-8 CSV files. Export headings vary by system.
+
+| Export | Common export heading | CSV heading |
+| --- | --- | --- |
+| All three | Item No | SKU |
+| Proof export and due list | Proof Rev | Artwork Rev |
+| Proof export and due list | Proof File | Artwork File |
+| Proof export and due list | Supplier Name | Supplier |
+| Proof export and approved master | Component Code | Ingredient ID |
+| Proof export and approved master | Component Name | Ingredient |
+| Proof export and approved master | Declared / Serving | Amount per Serving |
+| Proof export and approved master | UoM | Unit |
+| Proof export and approved master | Label %DV | %DV |
+| Proof export and approved master | Pack Count | Bottle Count |
+| Approved master | Spec No | Approved Spec ID |
+| Approved master, if revision-specific | Approved Rev | Artwork Rev |
+| Due list | Proof Due | Due Date |
+
+Keep SKU and revision columns as text to preserve leading zeros. Use one due-list row per SKU and revision. Keep each amount separate from its unit, such as `400` and `mcg DFE`. Use the same units in the proof and approved master.
+
+#### Report weekly proof status
+
+Add `--proof-status` to the weekly comparison to get one row per expected SKU and revision. The comparison checks ingredients, amounts per serving and their units, capsules per bottle, and supplied numeric %DV. Include `Due Date` in the due list to carry the deadline into the report. Use `YYYY-MM-DD`, `YYYY/M/D`, or US month-first `M/D/YYYY` or `M-D-YYYY`. The report writes dates as `YYYY-MM-DD`.
+
+The report uses the supplier and artwork file from the due list when supplied. For a received proof, blank values can come from the proof export or artwork register. For a missing proof, `Artwork File` is the expected file from the due list. Import identifier columns as Text in Excel to keep leading zeros.
+
+Run this example from the root of a clone. The three inputs contain synthetic data. [Proof export](../examples/status-proof.csv) · [Approved master](../examples/weekly-approved.csv) · [Due list](../examples/status-scope.csv)
+
+```sh
+supplement-label-check compare-specs examples/status-proof.csv examples/weekly-approved.csv --scope examples/status-scope.csv --proof-status --output-dir demo/weekly-status
+```
+
+```text
+Proofs due: 3. No differences in compared fields: 1. Differences found: 1. Proofs not received: 1.
+See demo/weekly-status/proof-status.csv.
+```
+
+```csv
+SKU,Revision,Supplier,Artwork File,Approved Spec ID,Due Date,Status
+DEMO-07,R03,Sample Supplier A,DEMO-07_R03.pdf,AS-DEMO-07-02,2026-12-10,Differences found
+DEMO-18,R04,Sample Supplier C,DEMO-18_R04.pdf,AS-DEMO-18-03,2026-12-10,Proof not received
+DEMO-99,R02,Sample Supplier D,DEMO-99_R02.pdf,AS-DEMO-99-01,2026-12-11,No differences in compared fields
+```
+
+Use `--format markdown` to write `proof-status.md` with the input file names and comparison settings above the table. Each run writes one file. The report omits optional columns that are blank in every row.
+
+A received proof without a matching approved spec shows `Differences found`. Use the weekly difference report to see the specific problem. The status command exits with `0` when all expected proofs match on the compared fields, `1` for differences or missing proofs, and `2` for input or output errors. Review the artwork before signing off.
+
 ## Compare the serving size with the directions
 
 The check flags different fixed counts of tablets or capsules in the declared serving and the directions for one dose. It reads English and French wording and skips ranges and unclear doses. When it recognizes a divided daily total, the single-label terminal output and reports explain why the comparison was skipped.

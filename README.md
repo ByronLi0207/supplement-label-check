@@ -60,7 +60,7 @@ After installation, run the sample commands from the root of a clone.
 | [Check serving size and directions](docs/guide.md#compare-the-serving-size-with-the-directions) | `supplement-label-check us examples/inputs/us-serving-dose-mismatch.txt --output-dir dose` |
 | [Check an NIH label record](docs/case-dsld.md) | Download one record from the NIH label database, lay it out as text with `jq`, then run `supplement-label-check us` (steps in the case page) |
 
-The [usage guide](docs/guide.md) has full commands and example output.
+The [usage guide](docs/guide.md) has full commands and example output, including a [weekly proof status table](docs/guide.md#report-weekly-proof-status).
 
 ## Input format
 
