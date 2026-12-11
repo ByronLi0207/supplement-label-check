@@ -1,7 +1,7 @@
 # supplement-label-check
 
 This tool is for people who review US dietary supplement or Canadian natural health product labels.
-It checks a draft transcript offline for required elements and shows what still needs review, with references to the matching lines and official sources.
+Save the draft label text as a plain text file, called a transcript. The tool checks it on your computer for required label elements. The report shows which checks have no matching text and what you still need to review. It points to matching lines and official sources.
 
 ## Install
 

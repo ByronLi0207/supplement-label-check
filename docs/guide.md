@@ -4,9 +4,9 @@ Installation, single label and batch checks, serving size and directions, and ho
 
 ## Overview
 
-Supplement Label Check turns a plain-text Canadian natural health product or US dietary supplement label into a source-linked gap report in Markdown and PDF.
+Save the label text of a US dietary supplement or Canadian natural health product as a plain text file, called a transcript. The tool writes a report in Markdown and PDF. A cue is text the tool looks for, such as a `Serving Size` heading or a lot number.
 
-Use it to organize a draft label review before handing the label and product records to a qualified reviewer. Each finding shows what to check and the official source and date consulted. The report includes line ranges for the first qualifying evidence when available. The checker runs locally after installation and sends no label text across the network. When the serving size and directions conflict, the reports and batch summaries include both excerpts.
+Each finding shows what is missing or what you need to check. It links to the official source and gives the date it was consulted. When the tool finds matching text, the report shows the line numbers for the first match. Use the report to organize your review before handing the label and product records to a qualified reviewer. After installation, the checker runs offline on your computer. When the serving size and directions conflict, the reports and batch summaries quote both parts of the label.
 
 ## Installation
 
@@ -46,13 +46,13 @@ Store tightly closed.
 
 </details>
 
-Canadian transcripts may use English, French or both. The checker recognizes slash (`/`) and vertical bar (`|`) separators in supported English/French heading pairs, in either language order. It treats ordinary and narrow nonbreaking spaces as horizontal spaces and recognizes Unicode next-line, line and paragraph separators as line breaks. For US transcripts, the first recognizable `Supplement Facts` section supplies the serving-size and amount-heading checks. Review any additional facts sections against the artwork.
+Canadian transcripts may use English, French or both. The checker recognizes slash (`/`) and vertical bar (`|`) separators in supported English/French heading pairs, in either language order. For US transcripts, the first recognizable `Supplement Facts` section supplies the serving-size and amount-heading checks. Review any additional facts sections against the artwork.
 
 Run commands that use `examples/` from the root of a clone. Choose a fresh output directory for each run.
 
 ### Check a Canadian label
 
-Use `ca` for a Canadian label. English and French text can appear on the same label. The command exits with status `0` when both reports are written, even if there are missing cues.
+Use `ca` for a Canadian label. English and French text can appear on the same label.
 
 ```sh
 supplement-label-check ca examples/inputs/ca-gaps.txt --output-dir demo/ca-gaps
@@ -74,7 +74,7 @@ Checks with no matching text: 4. Checks with ambiguous matches: 0.
 See demo/us-gaps/report.md or demo/us-gaps/report.pdf for findings and manual checks.
 ```
 
-Each command writes `report.md` and `report.pdf` to its output directory. The CLI preserves any existing report files. A successful exit means that both reports were generated. Findings are in the reports.
+Each command writes `report.md` and `report.pdf` to the output folder. If either file already exists, the command stops with an error and leaves the existing reports in place. Choose a different folder. The command can succeed even when the reports show missing or unclear text. See [Exit codes for scripts](#exit-codes-for-scripts) if you run the tool from a script.
 
 ### Add a review ID
 
@@ -138,7 +138,7 @@ Start with `summary.csv` to sort by SKU, revision or issue. Both summaries list 
 
 Each row that fails validation or points to an unreadable transcript gets an error in both summaries. The other rows are still checked. An invalid header or CSV that cannot be parsed stops the batch.
 
-Batch exit status is `0` when all labels are checked and have no missing or ambiguous cues, `1` when findings need follow-up for either reason, and `2` on an input or output error. Status `0` also covers batches whose only findings are advisory serving size and directions conflicts. A failed row gives status `2` even when summaries were written.
+See [Exit codes for scripts](#exit-codes-for-scripts) if you run the tool from a script.
 
 ### Make a correction list
 
@@ -158,7 +158,7 @@ The CSV identifies `DEMO-31`, revision `R03`, by its `Artwork File`, `DEMO-31_R0
 
 Use the default CSV to filter by supplier or rule. A correction row uses the transcript path in `Label` only when its `Artwork File` is blank. Fill in `Artwork File` for every proof and filter to the recipient's rows before sharing. Use `--format markdown` to write a shorter review table in `corrections.md`. For a Markdown handoff, run one list per supplier.
 
-Populated CSV reports omit columns with no values. The command exits with `0` for an empty list, `1` when there are corrections, and `2` if an input or output fails. Fix any input errors and rerun to get the full list.
+When the CSV lists corrections, it leaves out columns with no values. Fix any input errors and rerun to get the full list. See [Exit codes for scripts](#exit-codes-for-scripts) if you run the tool from a script.
 
 ## Compare a proof with approved specs
 
@@ -187,7 +187,7 @@ See spec-report/spec-differences.csv.
 | DEMO-07 | CA-01 Calcium (Amount per Serving) | Amount differs | 250 mg | 200 mg | 19% to 15% |
 | DEMO-07 | Net Contents | Count differs | 90 capsules | 60 capsules | |
 
-The default CSV gives ingredient IDs, artwork details, match columns, and source CSV names and row numbers. It omits columns with no values when there are differences. Use `--format markdown` to write a shorter review table in `spec-differences.md`. To keep leading zeros in Excel, import the ID columns as Text. The command exits with `0` for an empty comparison table, `1` for differences, and `2` for input or output errors.
+The default CSV gives ingredient IDs, artwork details, match columns, and source CSV names and row numbers. It omits columns with no values when there are differences. Use `--format markdown` to write a shorter review table in `spec-differences.md`. To keep leading zeros in Excel, import the ID columns as Text. See [Exit codes for scripts](#exit-codes-for-scripts) if you run the tool from a script.
 
 ### Check a weekly proof list
 
@@ -195,9 +195,9 @@ Pass the proof export, the full approved master, and `--scope` with a UTF-8 CSV 
 
 Proofs must match both keys in the list after trimming spaces. If the proof export has no revision, use `--artwork-register` with the register of proofs received. Approved specs match by SKU, or by SKU and artwork revision if the master has an `Artwork Rev` column. Add `Approved Spec ID` to the master to carry its spec number into the report. The proof and master may also use `Bottle Count` for the number of capsules.
 
-The scope report includes only listed pairs. It gives one row for each missing proof and includes changes in supplied numeric `%DV`. The CSV gives units alongside the values. Use `--format markdown` to write the review in Markdown. The command writes one file. Status `1` covers differences and missing proofs.
+The scope report includes only listed pairs. It gives one row for each missing proof and includes changes in supplied numeric `%DV`. The CSV gives units alongside the values. Use `--format markdown` to write the review in Markdown. The command writes one file.
 
-Run this example from the root of a clone. All three inputs contain synthetic data. [Proof export](../examples/spec-draft.csv) · [Approved master](../examples/weekly-approved.csv) · [Expected proofs](../examples/weekly-scope.csv)
+Run this example from the root of a clone. All three inputs contain synthetic data. [Proof export](../examples/spec-draft.csv), [Approved master](../examples/weekly-approved.csv), [Expected proofs](../examples/weekly-scope.csv).
 
 ```sh
 supplement-label-check compare-specs examples/spec-draft.csv examples/weekly-approved.csv --scope examples/weekly-scope.csv --output-dir demo/weekly-specs
@@ -238,7 +238,7 @@ Add `--proof-status` to the weekly comparison to get one row per expected SKU an
 
 The report uses the supplier and artwork file from the due list when supplied. For a received proof, blank values can come from the proof export or artwork register. For a missing proof, `Artwork File` is the expected file from the due list. Import identifier columns as Text in Excel to keep leading zeros.
 
-Run this example from the root of a clone. The three inputs contain synthetic data. [Proof export](../examples/status-proof.csv) · [Approved master](../examples/weekly-approved.csv) · [Due list](../examples/status-scope.csv)
+Run this example from the root of a clone. The three inputs contain synthetic data. [Proof export](../examples/status-proof.csv), [Approved master](../examples/weekly-approved.csv), [Due list](../examples/status-scope.csv).
 
 ```sh
 supplement-label-check compare-specs examples/status-proof.csv examples/weekly-approved.csv --scope examples/status-scope.csv --proof-status --output-dir demo/weekly-status
@@ -258,7 +258,7 @@ DEMO-99,R02,Sample Supplier D,DEMO-99_R02.pdf,AS-DEMO-99-01,2026-12-11,No differ
 
 Use `--format markdown` to write `proof-status.md` with the input file names and comparison settings above the table. Each run writes one file. The report omits optional columns that are blank in every row.
 
-A received proof without a matching approved spec shows `Differences found`. Use the weekly difference report to see the specific problem. The status command exits with `0` when all expected proofs match on the compared fields, `1` for differences or missing proofs, and `2` for input or output errors. Review the artwork before signing off.
+A received proof without a matching approved spec shows `Differences found`. Use the weekly difference report to see the specific problem. Review the artwork before signing off. See [Exit codes for scripts](#exit-codes-for-scripts) if you run the tool from a script.
 
 ## Compare the serving size with the directions
 
@@ -298,26 +298,36 @@ Follow the [NIH case study](case-dsld.md) to download a label record, prepare it
 
 ## Example results
 
-The examples in this table are fictional. The two cue-complete fixtures contain the cues checked in their respective lists. Their reports still require human review, including bilingual content for Canada. The Canadian sample NPN is a fictional placeholder. The gap fixtures omit selected cues on purpose. The US serving-size walkthrough has one ambiguous cue among its 12 manual-review items.
+All examples are fictional, including the Canadian product number (NPN). The complete examples have matching text for every check the tool runs automatically. A person still needs to do the other checks, including reviewing the required English and French information on Canadian labels. The examples with gaps leave out some text on purpose. The US serving-size walkthrough has one unclear match among its 12 manual checks.
 
 | Market and example | Cue found | Cue not found | Manual review | Input | Generated reports |
 | --- | ---: | ---: | ---: | --- | --- |
-| Canada, cue-complete | 9 | 0 | 13 | [Text](../examples/inputs/ca-complete.txt) | [Markdown](../examples/reports/ca-complete.md) · [PDF](../examples/reports/ca-complete.pdf) |
-| Canada, with gaps | 0 | 9 | 13 | [Text](../examples/inputs/ca-gaps.txt) | [Markdown](../examples/reports/ca-gaps.md) · [PDF](../examples/reports/ca-gaps.pdf) |
-| Canada, bilingual walkthrough | 3 | 6 | 13 | [Text](../examples/inputs/ca-bilingual.txt) | [Markdown](../examples/reports/ca-bilingual.md) · [PDF](../examples/reports/ca-bilingual.pdf) |
-| United States, cue-complete | 6 | 0 | 11 | [Text](../examples/inputs/us-complete.txt) | [Markdown](../examples/reports/us-complete.md) · [PDF](../examples/reports/us-complete.pdf) |
-| United States, with gaps | 2 | 4 | 11 | [Text](../examples/inputs/us-gaps.txt) | [Markdown](../examples/reports/us-gaps.md) · [PDF](../examples/reports/us-gaps.pdf) |
-| United States, ambiguous serving size | 5 | 0 | 12 | [Text](../examples/inputs/us-ambiguous.txt) | [Markdown](../examples/reports/us-ambiguous.md) · [PDF](../examples/reports/us-ambiguous.pdf) |
+| Canada, complete | 9 | 0 | 13 | [Text](../examples/inputs/ca-complete.txt) | [Markdown](../examples/reports/ca-complete.md), [PDF](../examples/reports/ca-complete.pdf) |
+| Canada, with gaps | 0 | 9 | 13 | [Text](../examples/inputs/ca-gaps.txt) | [Markdown](../examples/reports/ca-gaps.md), [PDF](../examples/reports/ca-gaps.pdf) |
+| Canada, bilingual walkthrough | 3 | 6 | 13 | [Text](../examples/inputs/ca-bilingual.txt) | [Markdown](../examples/reports/ca-bilingual.md), [PDF](../examples/reports/ca-bilingual.pdf) |
+| United States, complete | 6 | 0 | 11 | [Text](../examples/inputs/us-complete.txt) | [Markdown](../examples/reports/us-complete.md), [PDF](../examples/reports/us-complete.pdf) |
+| United States, with gaps | 2 | 4 | 11 | [Text](../examples/inputs/us-gaps.txt) | [Markdown](../examples/reports/us-gaps.md), [PDF](../examples/reports/us-gaps.pdf) |
+| United States, ambiguous serving size | 5 | 0 | 12 | [Text](../examples/inputs/us-ambiguous.txt) | [Markdown](../examples/reports/us-ambiguous.md), [PDF](../examples/reports/us-ambiguous.pdf) |
 
 ## Reading a report
 
 | Result | Interpretation |
 | --- | --- |
-| Cue found | A configured text cue matched. Inspect its first match in context. |
-| Cue not found | No configured pattern met the cue's conditions. Check the artwork, alternate wording and applicability before editing the label. |
-| Manual review | Context was ambiguous or the rule needs evidence from artwork, product records or market context. |
+| Cue found | The tool found matching text. Check the first match in context. |
+| Cue not found | The tool found no matching text for this check. Check the artwork, other wording, and whether the rule applies before editing the label. |
+| Manual review | The text was unclear, or you need the artwork, product records or details about where the product is sold to finish the check. |
 
-The report breaks the manual-review total into ambiguous transcript cues and routine checks. Start with the applicability links, then use the follow-up index for missing or ambiguous cues and the manual index for artwork and records checks. Both indexes link to individual findings.
+The manual-review count includes unclear matches and routine checks. Use the links in these sections to open individual findings.
+
+1. Start with **Check applicability first** to work out which rules apply to this product.
+2. Use **Follow-up at a glance** if the report flags missing or unclear text.
+3. Use **Manual check index** for checks that need the artwork or product records.
+
+When a finding points to lines in the transcript, it uses one of these labels.
+
+- **First cue match** or **First cue matches** shows where the tool first found the text it was looking for.
+- **Partial cue evidence** points to text that matches only part of what the tool was looking for.
+- **Evidence for manual review** points to text that is unclear or conflicting.
 
 These transcript lines are the source of the US example above. Line numbers are shown for reference.
 
@@ -327,7 +337,7 @@ These transcript lines are the source of the US example above. Line numbers are 
 5  Magnesium (as magnesium citrate)    120 mg
 ```
 
-The US report finds the Amount Per Serving heading at line 4 and flags a missing Serving Size cue. Compare the serving size and per-serving amounts with the original artwork and product directions. `First cue match` identifies qualifying evidence. `Partial cue evidence` identifies a matching part of a missing cue, and `Evidence for manual review` points to uncertain or conflicting context. In the complete Canadian example, the ingredient heading and its quantity span lines 10–11. Send the report, transcript and original artwork together to support that review. [US serving size finding](../examples/reports/us-gaps.md#rule-us-serving-size)
+The US report finds the Amount Per Serving heading at line 4 and flags the missing Serving Size text. Compare the serving size and per-serving amounts with the original artwork and product directions. Send the report, transcript and original artwork together to support that review. [US serving size finding](../examples/reports/us-gaps.md#rule-us-serving-size)
 
 ## What is checked
 
@@ -363,3 +373,15 @@ python -m pip install --upgrade pip
 python -m pip install -e '.[dev]'
 python -m pytest -q
 ```
+
+## For maintainers
+
+### Exit codes for scripts
+
+| Command | `0` | `1` | `2` |
+| --- | --- | --- | --- |
+| `us` or `ca` | Both reports were written, even if they list findings. | Unused. | Input or output error. |
+| `batch` | All labels were checked and none had missing or unclear text. Serving size and directions conflicts alone also give `0`. | At least one label had missing or unclear text. | Input or output error, including a failed row even if the command wrote the summaries. |
+| `batch --corrections` | The correction list is empty. | The list has at least one correction. | Input or output error. |
+| `compare-specs` | The difference table is empty. | The table lists differences or, with `--scope`, missing proofs. | Input or output error. |
+| `compare-specs --proof-status` (with `--scope`) | All expected proofs match on the fields checked. | The status report lists differences or missing proofs. | Input or output error. |
