@@ -53,7 +53,7 @@ Ambiguous cues: 0 | Routine checks: 11
 
 Look for a label line identifying the product as a dietary supplement or using a description of its dietary ingredient type or name with the word supplement.
 
-The checker looks for an identity before the first body section or under a front-panel heading. Check that the descriptor is appropriate and appears prominently on each principal display panel.
+The checker looks for an identity before the first body section, under a front-panel heading, or next to a package quantity in an unmarked transcript. Check that the descriptor is appropriate and appears prominently on each principal display panel.
 
 First cue match at line 2
 
@@ -68,7 +68,7 @@ First cue match at line 2
 
 Look for a count, weight, or volume declaration for the whole package.
 
-Transcribe the declaration before the first body section or under a front-panel marker. Mark the front panel for metric-first paired volume. Weight without a net declaration needs review. Check the actual amount, placement, type size and required units. The older FDA guide cites former 21 CFR 101.105, now 21 CFR 101.7.
+Transcribe the declaration before the first body section, under a front-panel marker, or next to the statement of identity in an unmarked transcript. Mark the front panel for metric-first paired volume. Weight without a net declaration needs review. Check the actual amount, placement, type size and required units. The older FDA guide cites former 21 CFR 101.105, now 21 CFR 101.7.
 
 First cue match at line 3
 
@@ -96,9 +96,9 @@ First cue match at line 5
 
 **Cue found**
 
-Look for a Serving Size declaration that gives a quantity and a unit suited to the dosage form.
+Look for a Serving Size declaration with a quantity and a unit.
 
-The checker screens the first recognizable Supplement Facts section. For supported cross-unit comparisons, it flags differences greater than 5% of the larger converted amount as a screening heuristic. Compare against the directions per eating occasion, and verify placement and permitted abbreviations.
+The checker screens the first recognizable Supplement Facts section. When the package count names a form such as capsules or tablets, it flags a serving stated only by weight or volume. State how many units of the product make up a serving, for example 1 capsule (500 mg). Check that the unit suits the form and that the amount matches the directions per eating occasion. Verify placement and permitted abbreviations. For supported cross-unit comparisons, the checker flags differences greater than 5% of the larger converted amount.
 
 First cue match at line 6
 

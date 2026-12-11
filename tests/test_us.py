@@ -46,6 +46,24 @@ def test_dsld_vegetable_capsule_serving_size():
     assert statuses(text)["US-SERVING-SIZE"] == "present"
 
 
+@pytest.mark.parametrize(("package", "serving", "status", "lines"), [
+    ("60 Capsules", "500 mg", "review", ((2, 2), (4, 4))),
+    ("Net Contents 60 Tablets", "5 mL", "review", ((2, 2), (4, 4))),
+    ("60 Capsules", "1 capsule (500 mg)", "present", ((4, 4),)),
+    ("60 Capsules", "500 mg (1 capsule)", "present", ((4, 4),)),
+    ("Net Weight 30 g", "500 mg", "present", ((4, 4),)),
+    ("30 Packets", "5 g", "present", ((4, 4),)),
+])
+def test_serving_size_reviews_measurement_only_for_counted_forms(package, serving, status, lines):
+    text = (
+        f"Dietary Supplement\n{package}\nSupplement Facts\nServing Size {serving}\n"
+        "Amount Per Serving\nDirections: Take 2 capsules with a meal.\n"
+    )
+    finding = next(finding for finding in evaluate(text, RULES) if finding.rule.id == "US-SERVING-SIZE")
+    assert finding.status == status
+    assert finding.line_ranges == lines
+
+
 @pytest.mark.parametrize("preamble", ["", "Other Ingredients: Gelatin.\nSuggested Use: Take 1 softgel daily.\n"])
 @pytest.mark.parametrize("separator", [", ", "; ", "\n"])
 def test_paired_identity_and_net_quantity_keep_their_own_evidence(preamble, separator):

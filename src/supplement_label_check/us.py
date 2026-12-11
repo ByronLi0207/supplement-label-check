@@ -386,8 +386,8 @@ def _net_pair_conflicts(match: re.Match) -> bool:
     ) is not False
 
 
-def _match_net_quantity(text: str) -> tuple[str, tuple[tuple[int, int], ...]]:
-    ambiguous = ()
+def _net_quantity_cue(text: str) -> tuple[str, Optional[re.Match]]:
+    ambiguous = None
     for _, offset, marked_front in _front_lines(text):
         patterns = (_EXPLICIT_NET, _SUFFIX_NET, _BARE_NET)
         if marked_front:
@@ -395,24 +395,29 @@ def _match_net_quantity(text: str) -> tuple[str, tuple[tuple[int, int], ...]]:
         for pattern in patterns:
             match = pattern.match(text, offset)
             if match and is_positive_quantity(match["quantity"]):
-                return ("review" if _net_pair_conflicts(match) else "present"), (match.span(),)
+                return ("review" if _net_pair_conflicts(match) else "present"), match
         weight = _BARE_WEIGHT.match(text, offset)
         if weight and is_positive_quantity(weight["quantity"]):
             if _net_pair_conflicts(weight):
-                return "review", (weight.span(),)
+                return "review", weight
             if not ambiguous:
-                ambiguous = (weight.span(),)
+                ambiguous = weight
             continue
         malformed_patterns = _MALFORMED_NET_PAIRS if marked_front else _MALFORMED_NET_PAIRS[:-1]
         for pattern in malformed_patterns:
             match = pattern.match(text, offset)
             if match and is_positive_quantity(match["quantity"]):
-                return "review", (match.span(),)
+                return "review", match
     paired = _paired_declaration(text)
     if paired:
         _, match = paired
-        return ("review" if _net_pair_conflicts(match) else "present"), (match.span(),)
-    return ("review", ambiguous) if ambiguous else ("missing", ())
+        return ("review" if _net_pair_conflicts(match) else "present"), match
+    return ("review", ambiguous) if ambiguous else ("missing", None)
+
+
+def _match_net_quantity(text: str) -> tuple[str, tuple[Span, ...]]:
+    status, match = _net_quantity_cue(text)
+    return status, (match.span(),) if match else ()
 
 
 def _count_serving_unit(unit: str) -> str:
@@ -481,6 +486,13 @@ def serving_size_cue(text: str) -> tuple[str, tuple[Span, ...], Optional[tuple[s
         key = tuple("".join(amount_unit.casefold().split()).rstrip(".") for _, amount_unit in amounts)
         previous_rows.setdefault(key, (amounts, span))
     if previous_rows:
+        for amounts, span in previous_rows.values():
+            if not any(_count_serving_unit(amount_unit) for _, amount_unit in amounts):
+                status, package = _net_quantity_cue(text)
+                # A packet count can describe packaging for a powder or liquid.
+                if status == "present" and _count_serving_unit(package["primary_unit"]) not in ("", "packet"):
+                    return "review", (package.span(), span), None
+                break
         amounts, span = next(iter(previous_rows.values()))
         return "present", (span,), amounts[0]
     return "missing", (), None
@@ -654,16 +666,19 @@ RULES = (
     Rule(
         "US-SERVING-SIZE",
         "Serving size",
-        "Look for a Serving Size declaration that gives a quantity and a unit suited to the dosage form.",
+        "Look for a Serving Size declaration with a quantity and a unit.",
         (
             _facts("(b)(1)(i), (i)(2)"),
             _cfr("101.12", "(b), Table 2 (Miscellaneous category)"),
             _guide("iv", "nutrition-labeling", "questions 4-5, 52"),
         ),
         matcher=_match_serving_size,
-        context="The checker screens the first recognizable Supplement Facts section. For supported cross-unit "
-        "comparisons, it flags differences greater than 5% of the larger converted amount as a screening heuristic. "
-        "Compare against the directions per eating occasion, and verify placement and permitted abbreviations.",
+        context="The checker screens the first recognizable Supplement Facts section. When the package count names "
+        "a form such as capsules or tablets, it flags a serving stated only by weight or volume. State how many "
+        "units of the product make up a serving, for example 1 capsule (500 mg). Check that the unit suits the "
+        "form and that the amount matches the directions per eating occasion. Verify placement and permitted "
+        "abbreviations. For supported cross-unit comparisons, the checker flags differences greater than 5% of "
+        "the larger converted amount.",
     ),
     Rule(
         "US-AMOUNT-HEADING",

@@ -53,6 +53,9 @@ def test_details_puts_both_quoted_lines_in_stdout(tmp_path):
     " (one in the morning and one in the evening)",
     "; take one with breakfast and one with dinner",
     "; take 1 capsule with breakfast and 1 capsule with dinner",
+    ", 1 in the morning and 1 in the evening",
+    ", preferably 1 in the morning and 1 in the evening",
+    ", 1 morning and 1 evening",
 ])
 def test_split_daily_directions_explain_skipped_comparison(tmp_path, schedule):
     label = tmp_path / "label.txt"

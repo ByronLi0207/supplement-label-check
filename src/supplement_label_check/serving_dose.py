@@ -94,10 +94,13 @@ _DOSE_PREFIX = re.compile(
 _CAUTION_START = r"(?:do[ \t]+not|never|don['’]t|ne(?:[ \t]+|['’])|sans[ \t]+d[ée]passer)\b"
 _DOSE_CLAUSE_END = re.compile(rf"[;!?]|\.(?![0-9])|[ \t]+/[ \t]+|\n(?=[ \t]*{_CAUTION_START})", _FLAGS)
 _CAUTION = re.compile(rf"\s*{_CAUTION_START}", _FLAGS)
-_TIMED_AMOUNT = rf"(?:[0-9]+|{_WORD_NUMBER})(?:[ \t]+(?:{_TABLET}|{_CAPSULE}))?\s+(?:in|at|with|before|after|le|au|à)\b"
+_TIMED_AMOUNT = (
+    rf"(?:[0-9]+|{_WORD_NUMBER})(?:[ \t]+(?:{_TABLET}|{_CAPSULE}))?"
+    r"\s+(?:in|at|with|before|after|le|au|à|morning|evening)\b"
+)
 _SCHEDULE_VERB = r"(?:(?:take|prendre|prenez)\s+)?"
 _DIVIDED_DAILY = re.compile(
-    rf"\b(?:daily|per day|par jour)\s*(?:\(\s*|;\s*{_SCHEDULE_VERB})"
+    rf"\b(?:daily|per day|par jour)\s*(?:\(\s*|[,;]\s*(?:preferably\s+)?{_SCHEDULE_VERB})"
     rf"{_TIMED_AMOUNT}[^();.!?]*?(?:[,;]|\b(?:and|et)\b)\s*{_SCHEDULE_VERB}{_TIMED_AMOUNT}",
     _FLAGS,
 )

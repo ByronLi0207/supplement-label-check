@@ -306,6 +306,8 @@ In `proof-status.csv`, `004226/R04` shows `Differences found` and `004244/R02` s
 
 ## Compare the serving size with the directions
 
+For US labels, a package count such as `60 Capsules` paired with `Serving Size 500 mg` triggers manual review. The report points to both lines. Check the directions for the amount taken on one occasion and state it in a unit that fits the product, such as `1 capsule (500 mg)`. The checker uses recognized package counts for this flag. Verify the serving unit against the artwork on every label. [21 CFR 101.36(b)(1)(i)](https://www.ecfr.gov/current/title-21/chapter-I/subchapter-B/part-101/subpart-C/section-101.36)
+
 The check flags different fixed counts of tablets or capsules in the declared serving and the directions for one dose. It reads English and French wording and skips ranges and unclear doses. When it recognizes a divided daily total, the single-label terminal output and reports explain why the comparison was skipped.
 
 Run this synthetic example from the root of a clone.

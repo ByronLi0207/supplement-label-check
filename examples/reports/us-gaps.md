@@ -26,7 +26,7 @@ Ambiguous cues: 0 | Routine checks: 11
 
 - [US-IDENTITY | Statement of identity](#rule-us-identity) **Cue not found.** Look for a label line identifying the product as a dietary supplement or using a description of its dietary ingredient type or name with the word supplement.
 - [US-NET-QUANTITY | Net quantity of contents](#rule-us-net-quantity) **Cue not found.** Look for a count, weight, or volume declaration for the whole package.
-- [US-SERVING-SIZE | Serving size](#rule-us-serving-size) **Cue not found.** Look for a Serving Size declaration that gives a quantity and a unit suited to the dosage form.
+- [US-SERVING-SIZE | Serving size](#rule-us-serving-size) **Cue not found.** Look for a Serving Size declaration with a quantity and a unit.
 - [US-ADVERSE-EVENT-CONTACT | Domestic serious adverse event contact](#rule-us-adverse-event-contact) **Cue not found.** Look for a domestic phone or mailing address associated with adverse event reporting.
 
 ## Manual check index
@@ -60,7 +60,7 @@ Ambiguous cues: 0 | Routine checks: 11
 
 Look for a label line identifying the product as a dietary supplement or using a description of its dietary ingredient type or name with the word supplement.
 
-The checker looks for an identity before the first body section or under a front-panel heading. Check that the descriptor is appropriate and appears prominently on each principal display panel.
+The checker looks for an identity before the first body section, under a front-panel heading, or next to a package quantity in an unmarked transcript. Check that the descriptor is appropriate and appears prominently on each principal display panel.
 
 - [21 CFR 101.3(d), (g)](https://www.ecfr.gov/current/title-21/chapter-I/subchapter-B/part-101/subpart-A/section-101.3) (accessed 2026-12-01)
 - [FDA Dietary Supplement Labeling Guide, Chapter II, questions 1-5](https://www.fda.gov/food/dietary-supplements-guidance-documents-regulatory-information/dietary-supplement-labeling-guide-chapter-ii-identity-statement) (accessed 2026-12-01)
@@ -73,7 +73,7 @@ The checker looks for an identity before the first body section or under a front
 
 Look for a count, weight, or volume declaration for the whole package.
 
-Transcribe the declaration before the first body section or under a front-panel marker. Mark the front panel for metric-first paired volume. Weight without a net declaration needs review. Check the actual amount, placement, type size and required units. The older FDA guide cites former 21 CFR 101.105, now 21 CFR 101.7.
+Transcribe the declaration before the first body section, under a front-panel marker, or next to the statement of identity in an unmarked transcript. Mark the front panel for metric-first paired volume. Weight without a net declaration needs review. Check the actual amount, placement, type size and required units. The older FDA guide cites former 21 CFR 101.105, now 21 CFR 101.7.
 
 - [21 CFR 101.7(a), (f)-(j)](https://www.ecfr.gov/current/title-21/chapter-I/subchapter-B/part-101/subpart-A/section-101.7) (accessed 2026-12-01)
 - [FDA Dietary Supplement Labeling Guide, Chapter III, questions 1-3, 9](https://www.fda.gov/food/dietary-supplements-guidance-documents-regulatory-information/dietary-supplement-labeling-guide-chapter-iii-net-quantity-contents) (accessed 2026-12-01)
@@ -99,9 +99,9 @@ First cue match at line 3
 
 **Cue not found**
 
-Look for a Serving Size declaration that gives a quantity and a unit suited to the dosage form.
+Look for a Serving Size declaration with a quantity and a unit.
 
-The checker screens the first recognizable Supplement Facts section. For supported cross-unit comparisons, it flags differences greater than 5% of the larger converted amount as a screening heuristic. Compare against the directions per eating occasion, and verify placement and permitted abbreviations.
+The checker screens the first recognizable Supplement Facts section. When the package count names a form such as capsules or tablets, it flags a serving stated only by weight or volume. State how many units of the product make up a serving, for example 1 capsule (500 mg). Check that the unit suits the form and that the amount matches the directions per eating occasion. Verify placement and permitted abbreviations. For supported cross-unit comparisons, the checker flags differences greater than 5% of the larger converted amount.
 
 - [21 CFR 101.36(b)(1)(i), (i)(2)](https://www.ecfr.gov/current/title-21/chapter-I/subchapter-B/part-101/subpart-C/section-101.36) (accessed 2026-12-01)
 - [21 CFR 101.12(b), Table 2 (Miscellaneous category)](https://www.ecfr.gov/current/title-21/chapter-I/subchapter-B/part-101/subpart-A/section-101.12) (accessed 2026-12-01)
