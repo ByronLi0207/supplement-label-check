@@ -337,7 +337,7 @@ Both reports include the excerpts. In a batch with a conflict, `issue_lines` lis
 ## Check a label record from NIH
 
 Follow the [NIH case study](case-dsld.md) to download a label record, prepare its transcript and check the report.
-Another worked case checks a [Canadian licence record from Health Canada](case-lnhpd.md).
+Another worked case checks a [Canadian licence record from Health Canada](case-lnhpd.md). A third case checks a [US supplement listing from DailyMed](case-dailymed.md).
 
 ## Example results
 
