@@ -295,11 +295,13 @@ Proofs due: 4. No differences in compared fields: 1. Differences found: 1. Proof
 See demo/weekly-handoff/proof-status.csv and demo/weekly-handoff/spec-differences.csv.
 ```
 
-`spec-differences.csv` contains this row. The calcium amount and the bottle count agree. Only the serving size differs.
+`spec-differences.csv` lists three items to follow up. For `004226/R04`, the serving size differs, and the calcium amount and bottle count agree.
 
 ```csv
 SKU,Revision,Supplier,Artwork File,Approved Spec ID,Item,Problem,Proof,Approved
+004218,R01,Sample Supplier C,004218_R01.pdf,AS-004218-01,Artwork,Proof not received,,
 004226,R04,Sample Supplier A,004226_R04.pdf,AS-004226-01,Capsules per Serving,Serving size differs,1 capsule,2 capsules
+004244,R02,Sample Supplier D,004244_R02.pdf,,Artwork,Approved specs missing,,
 ```
 
 In `proof-status.csv`, `004226/R04` shows `Differences found` and `004244/R02` shows `Approved specs missing`. Each CSV has a UTF-8 byte order mark for Excel. Import IDs as Text to keep leading zeros. Use `--format markdown` to write the two reports as Markdown with the sources, comparison settings, and version above each table. Pick a fresh output directory for each run.
