@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from supplement_label_check.cli import main
 from supplement_label_check.spec_exports import prepare_spec_exports
 
 
@@ -62,13 +63,45 @@ def test_prepare_export_can_map_header_only_proofs(weekly_exports):
     assert data[0].startswith("SKU,Artwork Rev,")
 
 
+@pytest.mark.parametrize(("extra_headers", "extra_values", "insert_at"), [
+    pytest.param(["Notes", "Notes"], ["review", "print"], 2, id="duplicate-notes"),
+    pytest.param([""], [""], None, id="blank-trailing-header"),
+])
+def test_prepare_specs_skips_unmapped_headers(
+    weekly_exports, tmp_path, extra_headers, extra_values, insert_at,
+):
+    proof, approved, scope, column_map = weekly_exports
+    _, expected_files = prepare_spec_exports(*weekly_exports)
+    with proof.open(encoding="utf-8-sig", newline="") as file:
+        header, *rows = csv.reader(file)
+    index = len(header) if insert_at is None else insert_at
+    header[index:index] = extra_headers
+    for row in rows:
+        row[index:index] = extra_values
+    with proof.open("w", encoding="utf-8-sig", newline="") as file:
+        writer = csv.writer(file)
+        writer.writerow(header)
+        writer.writerows(rows)
+
+    output_dir = tmp_path / "prepared"
+    assert main([
+        "prepare-specs", str(proof), str(approved), str(scope),
+        "--column-map", str(column_map), "--output-dir", str(output_dir),
+    ]) == 0
+    for name, data in expected_files:
+        assert (output_dir / name).read_bytes() == data
+
+
 @pytest.mark.parametrize(("file_index", "old", "new", "location", "hint"), [
     (0, '"1,250.5"', '"1,25.05"', "line 3, column 'Declared / Serving'", "Use a decimal point"),
     (0, '"1,250.5"', "1,250.5", "line 3, column '13'", "Quote values"),
+    (0, ",90,1,Review\n", ",90,1\n", "line 2, column 'Work Queue'", "Add an empty field"),
+    (0, "Work Queue", " item no ", "line 1, column '12'", "Keep one column"),
     (1, "Capsules / Serving", "Capsules / Pack", "line 1, column 'Capsules / Serving'", "Fix the map"),
     (2, "12/11/2026", "02/29/2026", "line 3, column 'Proof Due'", "Enter a calendar date"),
     (3, "proof,Proof Rev,Artwork Rev", "proof,Proof Rev,SKU", "line 3, column 'CSV Column'", "already mapped"),
     (3, "proof,Proof Rev,Artwork Rev\n", "", "line 1, column 'CSV Column'", "Add a row for 'Artwork Rev'"),
+    (3, "Export,Source Column,CSV Column", "Export,Source Column,CSV Column,", "line 1, column '4'", "Add a column name"),
 ])
 def test_prepare_export_locates_corrections(weekly_exports, file_index, old, new, location, hint):
     path = weekly_exports[file_index]

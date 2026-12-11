@@ -5,6 +5,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from io import StringIO
 from pathlib import Path
+from typing import Optional
 
 from .batch import _records
 from .specs import _Row, _daily_value, _due_date, _normalized, _number, _required_value
@@ -36,31 +37,38 @@ _MAP_COLUMNS = ("export", "source column", "csv column")
 _NUMERIC_COLUMNS = ("amount per serving", "net contents (capsules)", "serving size (capsules)")
 
 
-def _data_row(path: Path, line: int, cells: list[str], headers: dict[str, str]) -> _Row:
-    row = _Row(path, line, dict(zip(headers, cells)), headers)
-    if len(cells) < len(headers):
-        missing = next(name for name in headers if name not in row.values)
+def _data_row(
+    path: Path, line: int, cells: list[str], headers: dict[str, str], columns: list[tuple[str, str]],
+) -> _Row:
+    values = {name: value for (name, _), value in zip(columns, cells) if name in headers}
+    row = _Row(path, line, values, headers)
+    if len(cells) < len(columns):
+        missing = columns[len(cells)][1].strip() or str(len(cells) + 1)
         raise row.error(missing, "missing field. Add an empty field if unused.")
-    if len(cells) > len(headers):
-        raise row.error(str(len(headers) + 1), "unexpected field. Quote values that contain commas.")
+    if len(cells) > len(columns):
+        raise row.error(str(len(columns) + 1), "unexpected field. Quote values that contain commas.")
     return row
 
 
 @contextmanager
-def _open_csv(path: Path) -> Iterator[tuple[_Row, Iterator[_Row]]]:
+def _open_csv(
+    path: Path, *, mapped: Optional[set[str]] = None,
+) -> Iterator[tuple[_Row, Iterator[_Row]]]:
     with path.open(encoding="utf-8-sig", errors="surrogateescape", newline="") as file:
         records = _records(file, path)
         line, cells = next(records, (1, []))
+        columns = [(_normalized(cell), cell) for cell in cells]
         headers = {}
         header = _Row(path, line, {}, headers)
-        for index, cell in enumerate(cells, start=1):
-            name = _normalized(cell)
+        for index, (name, cell) in enumerate(columns, start=1):
+            if mapped is not None and name not in mapped:
+                continue
             if not name:
                 raise header.error(str(index), "empty header. Add a column name.")
             if name in headers:
                 raise header.error(str(index), f"duplicate header {cell!r}. Keep one column.")
             headers[name] = cell.strip()
-        yield header, (_data_row(path, line, cells, headers) for line, cells in records)
+        yield header, (_data_row(path, line, cells, headers, columns) for line, cells in records)
 
 
 def _column_map(path: Path) -> dict[str, dict[str, _Row]]:
@@ -116,7 +124,7 @@ def _prepare_export(path: Path, export: str, mapping: dict[str, _Row]) -> tuple[
     writer = csv.writer(output)
     writer.writerow(columns)
     count = 0
-    with _open_csv(path) as (header, rows):
+    with _open_csv(path, mapped=set(sources.values())) as (header, rows):
         for target, source in sources.items():
             if source not in header.headers:
                 map_row = mapping[target]
