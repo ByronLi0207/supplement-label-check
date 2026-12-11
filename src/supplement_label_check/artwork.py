@@ -1,6 +1,8 @@
 """Read one label's panel and text fields from an artwork export."""
 
 from codecs import BOM_UTF16_BE, BOM_UTF16_LE
+from collections.abc import Iterator, Sequence
+from contextlib import ExitStack
 import csv
 from io import TextIOWrapper
 from pathlib import Path
@@ -8,7 +10,7 @@ import re
 from xml.etree.ElementTree import ParseError
 from zipfile import BadZipFile
 
-from .transcript import FRONT_PANEL, OTHER_PANELS
+from .transcript import FRONT_PANEL, OTHER_PANELS, UNEXPECTED_CONTROL
 
 
 EXTENSIONS = {".csv", ".xlsx"}
@@ -19,8 +21,11 @@ _HEADER_ALIASES = {
 _PANEL_ALIASES = {
     "back": "back panel", "rear": "rear panel", "left": "left panel", "right": "right panel",
     "side": "side panel", "top": "top panel", "bottom": "bottom panel", "info": "information panel",
+    "supplement facts panel": "supplement facts",
 }
 _PANEL_MARKER = re.compile(rf"{FRONT_PANEL}|{OTHER_PANELS}|supplement facts|directions|suggested use")
+_INVALID_CSV_BYTE = re.compile(r"[\udc80-\udcff]")
+_CSV_ENCODING_HINT = "Save as UTF-8 or UTF-16 with a BOM."
 
 
 class ArtworkError(ValueError):
@@ -31,37 +36,86 @@ def _name(value) -> str:
     return re.sub(r"[ \t_-]+", " ", value).strip(" ").casefold() if isinstance(value, str) else ""
 
 
-def _column(headers, field: str) -> int:
+def _column_label(headers: Sequence[object], index: int) -> str:
+    return f"{index + 1} ({headers[index]!r})"
+
+
+def _column(headers: Sequence[object], field: str, row_number: int) -> int:
     exact = [index for index, header in enumerate(headers) if header == field]
-    normalized = [_name(header) for header in headers]
+    normalized = [re.sub(r"[\s_-]+", " ", header).strip().casefold() if isinstance(header, str) else ""
+                  for header in headers]
     canonical = [index for index, name in enumerate(normalized) if name == field]
     aliases = [index for index, name in enumerate(normalized) if name in _HEADER_ALIASES[field]]
     choices = exact or canonical or aliases
     if not choices:
-        raise ArtworkError(f"artwork export is missing the '{field}' column")
+        raise ArtworkError(
+            f"row {row_number}, column {field!r}: missing required header. "
+            f"Name the intended column {field!r}. For CSV, use commas between fields."
+        )
     if len(choices) > 1:
-        names = ", ".join(repr(headers[index]) for index in choices)
-        raise ArtworkError(f"artwork export has ambiguous columns for '{field}': {names}")
+        labels = [_column_label(headers, index) for index in choices]
+        locations = f"{', '.join(labels[:-1])} and {labels[-1]}"
+        raise ArtworkError(
+            f"row {row_number}, columns {locations}: ambiguous headers for {field!r}. "
+            f"Rename the intended column to {field!r} and give the other columns different headings."
+        )
     return choices[0]
 
 
-def _transcript(rows, max_bytes: int) -> tuple[str, str]:
-    headers = next(rows, ())
-    panel_column = _column(headers, "panel")
-    text_column = _column(headers, "text")
+def _blank(value: object) -> bool:
+    return value is None or isinstance(value, str) and not value.strip()
+
+
+def _cell(row: Sequence[object], index: int, location: str) -> object:
+    value = row[index] if index < len(row) else None
+    if isinstance(value, ArtworkError):
+        raise ArtworkError(f"{location}: {value}")
+    if isinstance(value, str):
+        control = UNEXPECTED_CONTROL.search(value)
+        if control:
+            raise ArtworkError(
+                f"{location}: unexpected control character U+{ord(control[0]):04X}. "
+                "Remove it from the cell and save the export again."
+            )
+    return value
+
+
+def _transcript(
+    rows: Iterator[tuple[int, Sequence[object]]], max_bytes: int, *, is_csv: bool = False,
+) -> tuple[str, str]:
+    header_row, headers = next(((number, row) for number, row in rows if not all(map(_blank, row))), (1, ()))
+    panel_column = _column(headers, "panel", header_row)
+    text_column = _column(headers, "text", header_row)
     columns = f"Artwork columns used were {headers[panel_column]!r} for panel and {headers[text_column]!r} for text."
+    panel_label = _column_label(headers, panel_column)
+    text_label = _column_label(headers, text_column)
     lines = []
     panel = None
     size = 0
-    for row_number, row in enumerate(rows, 2):
-        value = row[text_column] if text_column < len(row) else None
-        if value is None or isinstance(value, str) and not value.strip(" \t\r\n"):
+    for row_number, row in rows:
+        text_location = f"row {row_number}, column {text_label}"
+        if is_csv:
+            if len(row) > len(headers) and not all(map(_blank, row)):
+                raise ArtworkError(
+                    f"row {row_number}, column {len(headers) + 1}: unexpected field beyond the header. "
+                    "Quote values containing commas. Add a header for any extra column."
+                )
+            if text_column >= len(row) and not all(map(_blank, row)):
+                raise ArtworkError(
+                    f"{text_location}: missing artwork text field. Add the text or an empty field to keep the columns aligned."
+                )
+        value = _cell(row, text_column, text_location)
+        if _blank(value):
             continue
         if not isinstance(value, str):
-            raise ArtworkError(f"row {row_number}: the artwork text must be stored as text")
-        label = row[panel_column] if panel_column < len(row) else None
-        if not isinstance(label, str) or not label.strip(" \t"):
-            raise ArtworkError(f"row {row_number}: expected a panel name for the artwork text")
+            raise ArtworkError(f"{text_location}: expected text. Format the cell as Text and re-enter the label copy.")
+        panel_location = f"row {row_number}, column {panel_label}"
+        label = _cell(row, panel_column, panel_location)
+        if not isinstance(label, str) or _blank(label):
+            hint = "Fill in the panel name for this row."
+            if not is_csv:
+                hint += " Unmerge the cells first if needed."
+            raise ArtworkError(f"{panel_location}: expected a panel name. {hint}")
         copy = value.replace("\r\n", "\n").replace("\r", "\n").strip(" \t\n")
         name = _name(label.strip(" \t[]:"))
         name = _PANEL_ALIASES.get(name, name)
@@ -73,11 +127,71 @@ def _transcript(rows, max_bytes: int) -> tuple[str, str]:
                 copy = f"{heading.title()}\n{copy}"
         size += len(copy.encode("utf-8")) + 1
         if size > max_bytes:
-            raise ArtworkError("artwork label text exceeds the 1 MiB limit")
+            raise ArtworkError(f"{text_location}: artwork label text exceeds the 1 MiB limit. Keep only the label copy.")
         lines.append(copy)
     if not lines:
-        raise ArtworkError("artwork export contains no label text")
+        raise ArtworkError(
+            f"row {header_row}, column {text_label}: no label text below this header. Add the label copy."
+        )
     return "\n".join(lines) + "\n", columns
+
+
+def _csv_lines(stream: TextIOWrapper) -> Iterator[str]:
+    for number, line in enumerate(stream, start=1):
+        invalid = _INVALID_CSV_BYTE.search(line)
+        if invalid:
+            raise ArtworkError(
+                f"row {number}, character column {invalid.start() + 1}: invalid CSV encoding. {_CSV_ENCODING_HINT}"
+            )
+        yield line
+
+
+def _csv_rows(stream: TextIOWrapper) -> Iterator[tuple[int, list[str]]]:
+    reader = csv.reader(_csv_lines(stream), strict=True)
+    while True:
+        number = reader.line_num + 1
+        try:
+            row = next(reader)
+        except StopIteration:
+            return
+        except csv.Error as error:
+            hint = "Enclose the entire field in matching double quotes and double any quotes inside the field."
+            if str(error).startswith("field larger than field limit"):
+                hint = f"Keep each field within {csv.field_size_limit():,} characters."
+            raise ArtworkError(
+                f"row {number}, character column 1: invalid CSV record starts here ({error}). {hint}"
+            ) from error
+        yield number, row
+
+
+def _xlsx_rows(data, sheet, stack: ExitStack) -> Iterator[tuple[int, tuple[object, ...]]]:
+    from openpyxl import load_workbook
+
+    sheet.reset_dimensions()
+    cached_rows = None
+    for number, cells in enumerate(sheet.iter_rows(), start=1):
+        # Inspect cell types and open the saved-values view only if a formula occurs.
+        if cached_rows is None and any(cell.data_type == "f" for cell in cells):
+            cached_book = load_workbook(data, read_only=True, data_only=True, keep_links=False)
+            stack.callback(cached_book.close)
+            cached_sheet = cached_book.worksheets[0]
+            cached_sheet.reset_dimensions()
+            cached_rows = cached_sheet.iter_rows(min_row=number)
+        cached = next(cached_rows) if cached_rows is not None else ()
+        values = []
+        for index, cell in enumerate(cells):
+            if cell.data_type == "f":
+                cell = cached[index]
+                if cell.value is None:
+                    values.append(ArtworkError("formula has no saved value. Paste the displayed value as text."))
+                    continue
+            if cell.data_type == "e":
+                values.append(ArtworkError(
+                    f"spreadsheet error {cell.value!r}. Fix the spreadsheet error and paste the displayed value as text."
+                ))
+            else:
+                values.append(cell.value)
+        yield number, tuple(values)
 
 
 def read_artwork(path: Path, max_bytes: int) -> tuple[str, str]:
@@ -86,25 +200,20 @@ def read_artwork(path: Path, max_bytes: int) -> tuple[str, str]:
             with path.open("rb") as data:
                 bom = data.peek(2)[:2]
                 encoding = "utf-16" if bom in (BOM_UTF16_LE, BOM_UTF16_BE) else "utf-8-sig"
-                with TextIOWrapper(data, encoding=encoding, newline="") as stream:
-                    return _transcript(csv.reader(stream, strict=True), max_bytes)
+                with TextIOWrapper(data, encoding=encoding, errors="surrogateescape", newline="") as stream:
+                    return _transcript(_csv_rows(stream), max_bytes, is_csv=True)
         except UnicodeDecodeError as error:
-            raise ArtworkError("invalid CSV encoding. Save as UTF-8 or UTF-16 with a BOM.") from error
-        except csv.Error as error:
-            raise ArtworkError(f"invalid artwork CSV: {error}") from error
+            raise ArtworkError(f"invalid CSV encoding. {_CSV_ENCODING_HINT}") from error
 
     from openpyxl import load_workbook
     from openpyxl.utils.exceptions import InvalidFileException
 
     try:
-        workbook = load_workbook(path, read_only=True, data_only=True, keep_links=False)
-        try:
+        with path.open("rb") as data, ExitStack() as stack:
+            workbook = load_workbook(data, read_only=True, keep_links=False)
+            stack.callback(workbook.close)
             if not workbook.worksheets:
-                raise ArtworkError("artwork workbook contains no worksheets")
-            sheet = workbook.worksheets[0]
-            sheet.reset_dimensions()
-            return _transcript(sheet.iter_rows(values_only=True), max_bytes)
-        finally:
-            workbook.close()
+                raise ArtworkError("artwork workbook contains no worksheets. Put the export in the first worksheet.")
+            return _transcript(_xlsx_rows(data, workbook.worksheets[0], stack), max_bytes)
     except (BadZipFile, InvalidFileException, KeyError, ParseError) as error:
         raise ArtworkError("invalid artwork workbook. Save the export as an XLSX file.") from error

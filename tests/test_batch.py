@@ -1,6 +1,7 @@
 from collections import Counter
 import csv
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -17,7 +18,7 @@ RULE_LISTS = ("missing_rule_ids", "ambiguous_rule_ids")
 def run_batch(cwd, manifest):
     return subprocess.run(
         [sys.executable, "-m", "supplement_label_check", "batch", str(manifest), "--output-dir", "audit"],
-        cwd=cwd, capture_output=True, text=True,
+        cwd=cwd, capture_output=True, encoding="utf-8", env={**os.environ, "PYTHONIOENCODING": "utf-8"},
     )
 
 

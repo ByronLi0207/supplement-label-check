@@ -6,13 +6,14 @@ from contextlib import ExitStack
 from pathlib import Path
 import re
 import sys
-from typing import Optional
+from typing import Optional, TextIO
 
 from . import artwork, batch, canada, specs, us
 from .reports import Report, markdown_report, pdf_report
 from .rules import evaluate
 from .serving_dose import DIVIDED_DAILY_NOTICE, EVIDENCE_LABELS, compare_serving_dose, evidence_heading
 from .table_output import table_file
+from .transcript import UNEXPECTED_CONTROL
 
 
 MARKETS = {
@@ -57,7 +58,7 @@ def _read_transcript(path: Path) -> str:
 
 
 def _validate_transcript(text: str) -> str:
-    control = re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", text)
+    control = UNEXPECTED_CONTROL.search(text)
     if control:
         position = _transcript_position(text[:control.start()])
         code = ord(control[0])
@@ -284,6 +285,15 @@ def _prepare_specs_main(argv) -> int:
     return 0
 
 
+def _print_terminal(message: str, *, file: Optional[TextIO] = None) -> None:
+    stream = sys.stdout if file is None else file
+    try:
+        print(message, file=stream)
+    except UnicodeEncodeError:
+        encoding = stream.encoding
+        print(message.encode(encoding, errors="backslashreplace").decode(encoding), file=stream)
+
+
 def main(argv=None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     if argv and argv[0] == "batch":
@@ -308,14 +318,14 @@ def main(argv=None) -> int:
         report = check_label(args.market, args.label, review_id=args.review_id)
         _write_reports(report, args.output_dir)
     except FileExistsError as error:
-        print(f"Error: output already exists at {error.filename}. Choose a different output directory.",
-              file=sys.stderr)
+        _print_terminal(f"Error: output already exists at {error.filename}. Choose a different output directory.",
+                        file=sys.stderr)
         return 2
     except (TranscriptError, artwork.ArtworkError) as error:
-        print(f"Error: {args.label}: {error}", file=sys.stderr)
+        _print_terminal(f"Error: {args.label}: {error}", file=sys.stderr)
         return 2
     except (OSError, ValueError) as error:
-        print(f"Error: {error}", file=sys.stderr)
+        _print_terminal(f"Error: {error}", file=sys.stderr)
         return 2
     missing = sum(finding.status == "missing" for finding in report.findings)
     ambiguous = sum(finding.status == "review" and bool(finding.line_ranges) for finding in report.findings)
@@ -323,12 +333,12 @@ def main(argv=None) -> int:
     dose_summary = " Serving size and directions conflicts: 1." if mismatch else ""
     if report.serving_dose_divided_daily:
         dose_summary = f" {DIVIDED_DAILY_NOTICE}"
-    print(f"Checks with no matching text: {missing}. Checks with ambiguous matches: {ambiguous}.{dose_summary}")
+    _print_terminal(f"Checks with no matching text: {missing}. Checks with ambiguous matches: {ambiguous}.{dose_summary}")
     if report.artwork_source:
-        print(report.artwork_source)
-    print(f"See {args.output_dir / 'report.md'} or {args.output_dir / 'report.pdf'} for findings and manual checks.")
+        _print_terminal(report.artwork_source)
+    _print_terminal(f"See {args.output_dir / 'report.md'} or {args.output_dir / 'report.pdf'} for findings and manual checks.")
     if args.details and mismatch:
         for field, evidence in mismatch.entries():
-            print(evidence_heading(EVIDENCE_LABELS[field], evidence.lines))
-            print(evidence.text)
+            _print_terminal(evidence_heading(EVIDENCE_LABELS[field], evidence.lines))
+            _print_terminal(evidence.text)
     return 0

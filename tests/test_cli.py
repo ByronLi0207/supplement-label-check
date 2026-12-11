@@ -1,6 +1,7 @@
 import csv
 from io import BytesIO
 from importlib.metadata import version
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -21,7 +22,7 @@ BILINGUAL_EXAMPLE = ROOT / "examples" / "inputs" / "ca-bilingual.txt"
 def run_cli(market, label, output, *options):
     return subprocess.run(
         [sys.executable, "-m", "supplement_label_check", market, str(label), "--output-dir", str(output), *options],
-        capture_output=True, text=True,
+        capture_output=True, encoding="utf-8", env={**os.environ, "PYTHONIOENCODING": "utf-8"},
     )
 
 
@@ -87,6 +88,31 @@ def test_cli_checks_artwork_export_using_selected_columns(tmp_path, extension):
         assert "Serving Size: 2 Capsules" in report
         assert "Take 3 capsules daily." in report
         assert "Take 2 capsules daily." not in report
+
+
+def test_cli_prints_artwork_details_on_a_legacy_console(tmp_path):
+    directions = "Adults take ⅓ tablet with dinner."
+    (tmp_path / "dose.csv").write_bytes((
+        "Panel Name,Artwork Text\r\n"
+        "Supplement Facts,Serving Size 2 Tablets\r\n"
+        f"Directions,{directions}\r\n"
+    ).encode("utf-8-sig"))
+    output = "proof-Č"
+
+    run = subprocess.run(
+        [sys.executable, "-m", "supplement_label_check", "us", "dose.csv", "--output-dir", output, "--details"],
+        cwd=tmp_path, capture_output=True, encoding="cp1252",
+        env={**os.environ, "PYTHONIOENCODING": "cp1252", "PYTHONUTF8": "0"},
+    )
+
+    assert run.returncode == 0, run.stderr
+    assert run.stderr == ""
+    assert "Serving size and directions conflicts: 1." in run.stdout
+    assert r"proof-\u010c" in run.stdout
+    assert r"Adults take \u2153 tablet with dinner." in run.stdout
+    markdown = (tmp_path / output / "report.md").read_text(encoding="utf-8")
+    pdf = PdfReader(tmp_path / output / "report.pdf")
+    assert directions in markdown and directions in pdf.pages[0].extract_text()
 
 
 @pytest.mark.parametrize("caption", ["Supplement Facts", "Supplement Facts-Vitamin D3 Softgels"])

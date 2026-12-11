@@ -10,6 +10,7 @@ FRONT_PANEL = r"(?:front(?:[ \t]+panel)?|principal[ \t]+display[ \t]+panel|pdp)"
 OTHER_PANELS = (
     r"(?:back|rear|side|top|bottom|(?:left|right)(?:[ \t-]+(?:hand|side))?|info(?:rmation)?)[ \t]+panel"
 )
+UNEXPECTED_CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
 SPACE_GROUPED_INTEGER = r"[0-9]{1,3}(?:[ \t]+[0-9]{3})+"
 _GROUPED_QUANTITY = re.compile(rf"{SPACE_GROUPED_INTEGER}(?:[.,][0-9]+)?")
 _COMPACT_MIXED = re.compile(r"(?<=[0-9])(?=[¼½¾⅐-⅞↉])")

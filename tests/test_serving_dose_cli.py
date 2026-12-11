@@ -1,5 +1,6 @@
 import csv
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -17,7 +18,7 @@ DIRECTIONS_TEXT = "Directions: Adults take 3 capsules with a meal."
 def run_cli(cwd, *args):
     return subprocess.run(
         [sys.executable, "-m", "supplement_label_check", *map(str, args)],
-        cwd=cwd, capture_output=True, text=True,
+        cwd=cwd, capture_output=True, encoding="utf-8", env={**os.environ, "PYTHONIOENCODING": "utf-8"},
     )
 
 
