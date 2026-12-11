@@ -96,14 +96,20 @@ def _spec_header_name(cell: str, *, weekly: bool) -> str:
 def _read_csv(path: Path, required: tuple[str, ...], *, weekly: bool = False) -> Iterator[_Row]:
     with path.open(encoding="utf-8-sig", errors="surrogateescape", newline="") as file:
         line, header, records = _spec_csv_header(file, path)
+        headings = {_normalized(cell) for cell in header}
         headers = {}
+        selected = {}
         for index, cell in enumerate(header, start=1):
             name = _spec_header_name(cell, weekly=weekly)
             if not name:
                 raise ValueError(f"{path}, line {line}, column {index}: empty header. Add a column name.")
+            canonical = "artwork rev" if name == "revision" else name
+            if canonical in headings and _normalized(cell) != canonical:
+                continue
             if name in headers:
                 raise ValueError(f"{path}, line {line}, column {index}: duplicate header {cell!r}. Keep one column.")
             headers[name] = cell.strip()
+            selected[name] = index - 1
         missing = [column for column in required if _spec_header_name(column, weekly=weekly) not in headers]
         if missing:
             raise ValueError(
@@ -111,13 +117,13 @@ def _read_csv(path: Path, required: tuple[str, ...], *, weekly: bool = False) ->
                 "Rename the CSV headings or use prepare-specs for proof, approved, and due-list exports."
             )
         for row_line, cells in records:
-            row = _Row(path, row_line, dict(zip(headers, cells)), headers)
-            if len(cells) < len(headers):
-                column = next(name for name in headers if name not in row.values)
-                raise row.error(column, "missing field. Add an empty field if unused.")
-            if len(cells) > len(headers):
-                raise row.error(str(len(headers) + 1), "unexpected field. Quote values that contain commas.")
-            yield row
+            if len(cells) < len(header):
+                row = _Row(path, row_line, {}, {})
+                raise row.error(header[len(cells)].strip(), "missing field. Add an empty field if unused.")
+            if len(cells) > len(header):
+                row = _Row(path, row_line, {}, {})
+                raise row.error(str(len(header) + 1), "unexpected field. Quote values that contain commas.")
+            yield _Row(path, row_line, {name: cells[index] for name, index in selected.items()}, headers)
 
 
 def _required_value(row: _Row, name: str) -> str:

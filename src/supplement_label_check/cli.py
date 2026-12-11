@@ -71,10 +71,11 @@ def _validate_transcript(text: str) -> str:
 
 def _read_label(
     path: Path, *, artwork_exports: bool = True, source_rows: Optional[list[Optional[int]]] = None,
+    worksheet: Optional[str] = None,
 ) -> tuple[str, Optional[str]]:
-    if artwork_exports and path.suffix.lower() in artwork.EXTENSIONS:
-        transcript, columns = artwork.read_artwork(path, MAX_LABEL_BYTES, source_rows=source_rows)
-        return _validate_transcript(transcript), columns
+    if artwork_exports and (path.suffix.lower() in artwork.EXTENSIONS or worksheet is not None):
+        transcript, source = artwork.read_artwork(path, MAX_LABEL_BYTES, source_rows=source_rows, worksheet=worksheet)
+        return _validate_transcript(transcript), source
     return _read_transcript(path), None
 
 
@@ -91,12 +92,14 @@ def _check_text(
     )
 
 
-def check_label(market: str, path: Path, *, review_id: Optional[str] = None) -> Report:
+def check_label(
+    market: str, path: Path, *, review_id: Optional[str] = None, worksheet: Optional[str] = None,
+) -> Report:
     if review_id is not None and not _REVIEW_ID.fullmatch(review_id):
         raise ValueError("--review-id must be 1 to 32 ASCII letters, digits, hyphens or underscores, "
                          "starting with a letter or digit")
-    text, columns = _read_label(path)
-    return _check_text(market, text, review_id, artwork_source=columns)
+    text, source = _read_label(path, worksheet=worksheet)
+    return _check_text(market, text, review_id, artwork_source=source)
 
 
 def _write_reports(report: Report, output_dir: Path) -> None:
@@ -269,7 +272,7 @@ def _compare_specs_main(argv) -> int:
         missing_summary = f" Expected proofs missing: {missing}." if args.scope else ""
         print(f"Differences found: {len(rows) - missing}.{missing_summary} "
               f"SKU and revision pairs affected: {comparison.affected}.")
-    print(f"See {' and '.join(str(args.output_dir / name) for name, _ in outputs)}.")
+    _print_terminal(f"See {' and '.join(str(args.output_dir / name) for name, _ in outputs)}.")
     return int(bool(comparison.affected))
 
 
@@ -284,10 +287,14 @@ def _prepare_specs_main(argv) -> int:
     parser.add_argument("approved", metavar="raw-approved.csv", type=Path)
     parser.add_argument("scope", metavar="raw-due-list.csv", type=Path)
     parser.add_argument("--column-map", required=True, type=Path, help="CSV with Export, Source Column and CSV Column")
+    parser.add_argument("--decimal-comma", action="store_true",
+                        help="read decimal commas and space-grouped thousands in the proof and approved exports")
     parser.add_argument("--output-dir", required=True, type=Path, help="directory for the three prepared CSVs")
     args = parser.parse_args(argv)
     try:
-        counts, outputs = prepare_spec_exports(args.proof, args.approved, args.scope, args.column_map)
+        counts, outputs = prepare_spec_exports(
+            args.proof, args.approved, args.scope, args.column_map, decimal_comma=args.decimal_comma,
+        )
         _write_outputs(args.output_dir, outputs)
     except FileExistsError as error:
         print(f"Error: output already exists at {error.filename}. Choose a different output directory.",
@@ -297,7 +304,7 @@ def _prepare_specs_main(argv) -> int:
         print(f"Error: {error}", file=sys.stderr)
         return 2
     print(f"Rows prepared. Proof: {counts[0]}. Approved: {counts[1]}. Due list: {counts[2]}.")
-    print(f"See {', '.join(str(args.output_dir / name) for name, _ in outputs)}.")
+    _print_terminal(f"See {', '.join(str(args.output_dir / name) for name, _ in outputs)}.")
     return 0
 
 
@@ -327,11 +334,12 @@ def main(argv=None) -> int:
     parser.add_argument("label", type=Path, help="UTF-8 plain text or an artwork CSV/XLSX with panel and text columns")
     parser.add_argument("--output-dir", required=True, type=Path, help="directory for both new reports")
     parser.add_argument("--review-id", help="optional non-sensitive identifier for both reports")
+    parser.add_argument("--worksheet", help="exact worksheet title for XLSX artwork (default: first worksheet)")
     parser.add_argument("--details", action="store_true", help="show serving size and directions evidence in the terminal")
     args = parser.parse_args(argv)
 
     try:
-        report = check_label(args.market, args.label, review_id=args.review_id)
+        report = check_label(args.market, args.label, review_id=args.review_id, worksheet=args.worksheet)
         _write_reports(report, args.output_dir)
     except FileExistsError as error:
         _print_terminal(f"Error: output already exists at {error.filename}. Choose a different output directory.",

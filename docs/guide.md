@@ -102,6 +102,22 @@ Directions: Take 3 capsules daily.
 
 In `report.md`, `US-IRON-WARNING` points to line 12, `US-STRUCTURE-FUNCTION-DISCLAIMER` to line 5, and `US-DISEASE-CLAIM` to line 6.
 
+For a single-label XLSX check, use `--worksheet` with the exact tab title when the label is on another tab. The selected title appears in the terminal and both reports.
+
+```sh
+supplement-label-check us examples/inputs/us-release-workbook.xlsx --worksheet "US Release" --review-id US-R07 --output-dir demo/us-release --details
+```
+
+```text
+Checks with no matching text: 0. Checks with ambiguous matches: 0. Serving size and directions conflicts: 1.
+Artwork worksheet used was 'US Release'. Artwork columns used were 'panel' for panel and 'text' for text.
+See demo/us-release/report.md or demo/us-release/report.pdf for findings and manual checks.
+Serving size (line 6):
+Serving Size: 2 Capsules
+Directions (line 12):
+Directions: Adults take 3 capsules with a meal.
+```
+
 ### Add a review ID
 
 Use the [US gap transcript](../examples/inputs/us-gaps.txt) from the root of a clone.
@@ -238,6 +254,17 @@ Pass the proof export, the full approved master, and `--scope` with a UTF-8 CSV 
 
 Proofs must match both keys in the list after trimming spaces. If the proof export has no revision, use `--artwork-register` with the register of proofs received. Approved specs match by SKU, or by SKU and artwork revision if the master has an `Artwork Rev` column. Add `Approved Spec ID` to the master to carry its spec number into the report. The proof and master may also use `Bottle Count` for the number of capsules.
 
+`Artwork Rev` takes precedence over revision aliases, and `Net Contents (capsules)` takes precedence over `Bottle Count`, even if a cell in the preferred column is blank. This allows the [sample release exports](../examples/release-exports/) to carry legacy columns alongside the current revision and count.
+
+```sh
+supplement-label-check compare-specs examples/release-exports/proof.csv examples/release-exports/approved.csv --scope examples/release-exports/due.csv --weekly-handoff --output-dir demo/release-handoff
+```
+
+```text
+Proofs due: 2. No differences in compared fields: 1. Differences found: 1. Proofs not received: 0. Approved specs missing: 0.
+See demo/release-handoff/proof-status.csv and demo/release-handoff/spec-differences.csv.
+```
+
 The scope report includes only listed pairs. It gives one row for each missing proof and includes changes in supplied numeric `%DV`. The CSV gives units alongside the values. Use `--format markdown` to write the review in Markdown. The command writes one file.
 
 Run this example from the root of a clone. All three inputs contain synthetic data. [Proof export](../examples/spec-draft.csv), [Approved master](../examples/weekly-approved.csv), [Expected proofs](../examples/weekly-scope.csv).
@@ -290,6 +317,17 @@ See demo/prepared/proof.csv, demo/prepared/approved.csv, demo/prepared/scope.csv
 ```
 
 In `proof.csv`, SKU `004226` keeps its leading zeros and the quoted `"1,250.5"` becomes `1250.5` in the amount column.
+
+For comma-delimited exports that use a decimal comma in both the proof and approved files, add `--decimal-comma` and quote cells containing a comma. Space-grouped thousands are accepted, and the prepared CSVs use decimal points for amounts, counts, and numeric %DV.
+
+```sh
+supplement-label-check prepare-specs examples/french-formulation/proof.csv examples/french-formulation/approved.csv examples/french-formulation/due.csv --column-map examples/french-formulation/column-map.csv --decimal-comma --output-dir demo/french-prepared
+```
+
+```text
+Rows prepared. Proof: 2. Approved: 2. Due list: 2.
+See demo/french-prepared/proof.csv, demo/french-prepared/approved.csv, demo/french-prepared/scope.csv.
+```
 
 #### Report weekly proof status
 

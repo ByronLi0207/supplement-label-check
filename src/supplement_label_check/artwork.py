@@ -187,7 +187,7 @@ def _xlsx_rows(data, sheet, stack: ExitStack) -> Iterator[tuple[int, tuple[objec
         if cached_rows is None and any(cell.data_type == "f" for cell in cells):
             cached_book = load_workbook(data, read_only=True, data_only=True, keep_links=False)
             stack.callback(cached_book.close)
-            cached_sheet = cached_book.worksheets[0]
+            cached_sheet = cached_book[sheet.title]
             cached_sheet.reset_dimensions()
             cached_rows = cached_sheet.iter_rows(min_row=number)
         cached = next(cached_rows) if cached_rows is not None else ()
@@ -209,11 +209,15 @@ def _xlsx_rows(data, sheet, stack: ExitStack) -> Iterator[tuple[int, tuple[objec
 
 def read_artwork(
     path: Path, max_bytes: int, *, source_rows: Optional[list[Optional[int]]] = None,
+    worksheet: Optional[str] = None,
 ) -> tuple[str, str]:
     """Read label text and column names, optionally recording the source of each line.
 
+    XLSX uses the first worksheet unless an exact title is supplied.
     Source locations use CSV record starts or worksheet row numbers. Added headings have no source row.
     """
+    if worksheet is not None and path.suffix.lower() != ".xlsx":
+        raise ArtworkError("--worksheet requires an XLSX artwork export.")
     if path.suffix.lower() == ".csv":
         try:
             with path.open("rb") as data:
@@ -231,8 +235,18 @@ def read_artwork(
         with path.open("rb") as data, ExitStack() as stack:
             workbook = load_workbook(data, read_only=True, keep_links=False)
             stack.callback(workbook.close)
-            if not workbook.worksheets:
+            sheets = workbook.worksheets
+            if not sheets:
                 raise ArtworkError("artwork workbook contains no worksheets. Put the export in the first worksheet.")
-            return _transcript(_xlsx_rows(data, workbook.worksheets[0], stack), max_bytes, source_rows=source_rows)
+            sheet = sheets[0]
+            if worksheet is not None:
+                sheet = next((candidate for candidate in sheets if candidate.title == worksheet), None)
+                if sheet is None:
+                    titles = ", ".join(repr(candidate.title) for candidate in sheets)
+                    raise ArtworkError(f"worksheet {worksheet!r} not found. Available worksheets: {titles}.")
+            text, source = _transcript(_xlsx_rows(data, sheet, stack), max_bytes, source_rows=source_rows)
+            if worksheet is not None:
+                source = f"Artwork worksheet used was {sheet.title!r}. {source}"
+            return text, source
     except (BadZipFile, InvalidFileException, KeyError, ParseError) as error:
         raise ArtworkError("invalid artwork workbook. Save the export as an XLSX file.") from error

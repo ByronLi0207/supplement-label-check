@@ -1,6 +1,7 @@
 """Prepare weekly review CSVs using a saved column map."""
 
 import csv
+import re
 from collections.abc import Iterator
 from contextlib import contextmanager
 from io import StringIO
@@ -35,6 +36,8 @@ _ALIASES = {
 }
 _MAP_COLUMNS = ("export", "source column", "csv column")
 _NUMERIC_COLUMNS = ("amount per serving", "net contents (capsules)", "serving size (capsules)")
+_DECIMAL_COMMA = re.compile(r"(?:[0-9]+|[0-9]{1,3}([ \u00a0\u202f])[0-9]{3}(?:\1[0-9]{3})*)(?:,[0-9]+)?|,[0-9]+")
+_DECIMAL_COMMA_TRANSLATION = str.maketrans(",", ".", " \u00a0\u202f")
 
 
 def _data_row(
@@ -109,10 +112,29 @@ def _column_map(path: Path) -> dict[str, dict[str, _Row]]:
     return mapping
 
 
-def _normalize_values(row: _Row) -> None:
+def _normalize_decimal_commas(row: _Row) -> None:
+    for column in (*_NUMERIC_COLUMNS, "%dv"):
+        value = row.get(column).strip()
+        if column == "%dv":
+            value = value.removesuffix("%").rstrip()
+            if value and not (value[0].isnumeric() or value[0] in ",.+-\u2212"):
+                continue
+        if not value:
+            continue
+        if not _DECIMAL_COMMA.fullmatch(value):
+            raise row.error(
+                column,
+                'expected a nonnegative number with a decimal comma. Quote values such as "1 250,5".',
+            )
+        row.values[column] = value.translate(_DECIMAL_COMMA_TRANSLATION)
+
+
+def _normalize_values(row: _Row, *, decimal_comma: bool) -> None:
     for column in ("sku", "artwork rev", "ingredient id"):
         if column in row.headers:
             row.values[column] = _required_value(row, column)
+    if decimal_comma:
+        _normalize_decimal_commas(row)
     for column in _NUMERIC_COLUMNS:
         value = _number(row, column)
         if value is not None:
@@ -124,7 +146,9 @@ def _normalize_values(row: _Row) -> None:
         row.values["due date"] = _due_date(row)
 
 
-def _prepare_export(path: Path, export: str, mapping: dict[str, _Row]) -> tuple[int, tuple[str, bytes]]:
+def _prepare_export(
+    path: Path, export: str, mapping: dict[str, _Row], *, decimal_comma: bool,
+) -> tuple[int, tuple[str, bytes]]:
     columns = [name for name in _COLUMNS[export] if _normalized(name) in mapping]
     sources = {target: _normalized(row.get("source column")) for target, row in mapping.items()}
     output = StringIO(newline="")
@@ -146,16 +170,20 @@ def _prepare_export(path: Path, export: str, mapping: dict[str, _Row]) -> tuple[
         for count, row in enumerate(rows, start=1):
             values = {target: row.get(source) for target, source in sources.items()}
             mapped = _Row(path, row.line, values, mapped_headers)
-            _normalize_values(mapped)
+            _normalize_values(mapped, decimal_comma=decimal_comma)
             writer.writerow(mapped.get(name) for name in names)
     return count, (f"{export}.csv", output.getvalue().encode("utf-8-sig"))
 
 
 def prepare_spec_exports(
     proof_path: Path, approved_path: Path, scope_path: Path, column_map: Path,
+    *, decimal_comma: bool = False,
 ) -> tuple[tuple[int, ...], tuple[tuple[str, bytes], ...]]:
     """Read the three exports and return row counts and normalized CSV contents."""
     mapping = _column_map(column_map)
     exports = {"proof": proof_path, "approved": approved_path, "scope": scope_path}
-    counts, outputs = zip(*(_prepare_export(path, export, mapping[export]) for export, path in exports.items()))
+    counts, outputs = zip(*(
+        _prepare_export(path, export, mapping[export], decimal_comma=decimal_comma)
+        for export, path in exports.items()
+    ))
     return counts, outputs

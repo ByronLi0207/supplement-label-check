@@ -1,0 +1,23 @@
+Export,Source Column,CSV Column
+proof,Item No,SKU
+proof,Proof Rev,Artwork Rev
+proof,Component Code,Ingredient ID
+proof,Component Name,Ingredient
+proof,Declared / Serving,Amount per Serving
+proof,UoM,Unit
+proof,Label %DV,%DV
+proof,Pack Count,Net Contents (capsules)
+proof,Capsules / Serving,Serving Size (capsules)
+approved,Item No,SKU
+approved,Spec No,Approved Spec ID
+approved,Component Code,Ingredient ID
+approved,Component Name,Ingredient
+approved,Declared / Serving,Amount per Serving
+approved,UoM,Unit
+approved,Label %DV,%DV
+approved,Pack Count,Net Contents (capsules)
+approved,Capsules / Serving,Serving Size (capsules)
+scope,Item No,SKU
+scope,Proof Rev,Artwork Rev
+scope,Proof File,Artwork File
+scope,Proof Due,Due Date

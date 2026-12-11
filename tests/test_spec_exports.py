@@ -20,6 +20,88 @@ def weekly_exports(tmp_path):
     return paths
 
 
+def test_prepare_decimal_comma_exports_for_weekly_handoff(tmp_path):
+    source = EXAMPLES / "french-formulation"
+    prepared = tmp_path / "prepared"
+    handoff = tmp_path / "handoff"
+    assert main([
+        "prepare-specs", *(str(source / name) for name in ("proof.csv", "approved.csv", "due.csv")),
+        "--column-map", str(source / "column-map.csv"), "--decimal-comma", "--output-dir", str(prepared),
+    ]) == 0
+
+    assert main([
+        "compare-specs", str(prepared / "proof.csv"), str(prepared / "approved.csv"),
+        "--scope", str(prepared / "scope.csv"), "--weekly-handoff", "--output-dir", str(handoff),
+    ]) == 1
+
+    with (handoff / "spec-differences.csv").open(encoding="utf-8-sig", newline="") as stream:
+        row, = csv.DictReader(stream)
+    assert (row["SKU"], row["Problem"], row["Proof"], row["Approved"]) == (
+        "004651", "Amount differs. %DV differs", "1250.5 mg (96.2% DV)", "1250.0 mg (96.1% DV)",
+    )
+
+
+@pytest.fixture
+def one_row_decimal_comma_exports(tmp_path):
+    source = EXAMPLES / "french-formulation"
+    paths = [tmp_path / name for name in ("proof.csv", "approved.csv", "due.csv", "column-map.csv")]
+    for path in paths[:3]:
+        with (source / path.name).open(encoding="utf-8-sig", newline="") as stream:
+            reader = csv.reader(stream)
+            header, row = next(reader), next(reader)
+        with path.open("w", encoding="utf-8-sig", newline="") as stream:
+            csv.writer(stream).writerows((header, row))
+    paths[-1].write_bytes((source / paths[-1].name).read_bytes())
+    return paths
+
+
+def test_prepare_decimal_comma_accepts_narrow_spaces_and_blank_optional_cells(
+    one_row_decimal_comma_exports, tmp_path, capsys,
+):
+    proof, approved, due, column_map = one_row_decimal_comma_exports
+    proof.write_bytes(proof.read_bytes().replace(
+        '"1\u00a0250,5",mg,"96,2 %",60,5'.encode(),
+        '"1\u202f250,5",mg,,1\u202f200,'.encode(),
+    ))
+    prepared = tmp_path / "prepared"
+
+    assert main([
+        "prepare-specs", str(proof), str(approved), str(due), "--column-map", str(column_map),
+        "--decimal-comma", "--output-dir", str(prepared),
+    ]) == 0
+    assert "Rows prepared. Proof: 1. Approved: 1. Due list: 1." in capsys.readouterr().out
+    with (prepared / "proof.csv").open(encoding="utf-8-sig", newline="") as stream:
+        row, = csv.DictReader(stream)
+    assert row["SKU"] == "004651"
+    assert row["Amount per Serving"] == "1250.5"
+    assert row["Net Contents (capsules)"] == "1200"
+    assert row["%DV"] == row["Serving Size (capsules)"] == ""
+
+
+@pytest.mark.parametrize(("export_index", "old_value", "invalid_value", "source_heading"), [
+    pytest.param(0, "1\u00a0250,5", "1\u202f25,5", "Declared / Serving", id="amount-short-group"),
+    pytest.param(0, "1\u00a0250,5", "1,250.5", "Declared / Serving", id="amount-mixed-punctuation"),
+    pytest.param(1, "96,1 %", "1\u00a0250\u202f000,2 %", "Label %DV", id="dv-mixed-grouping"),
+    pytest.param(1, "96,1 %", "96.2,5 %", "Label %DV", id="dv-mixed-punctuation"),
+])
+def test_prepare_decimal_comma_rejects_malformed_numbers_at_source(
+    one_row_decimal_comma_exports, tmp_path, capsys, export_index, old_value, invalid_value, source_heading,
+):
+    proof, approved, due, column_map = one_row_decimal_comma_exports
+    path = one_row_decimal_comma_exports[export_index]
+    path.write_bytes(path.read_bytes().replace(old_value.encode(), invalid_value.encode()))
+    prepared = tmp_path / "prepared"
+
+    assert main([
+        "prepare-specs", str(proof), str(approved), str(due), "--column-map", str(column_map),
+        "--decimal-comma", "--output-dir", str(prepared),
+    ]) == 2
+    error = capsys.readouterr().err
+    assert f"{path}, line 2, column {source_heading!r}:" in error
+    assert "expected a nonnegative number with a decimal comma" in error
+    assert not prepared.exists()
+
+
 def test_prepare_export_handles_bom_and_reuses_map_with_changed_header_case(weekly_exports):
     proof, _, _, column_map = weekly_exports
     source = proof.read_text(encoding="utf-8")

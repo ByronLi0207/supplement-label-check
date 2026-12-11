@@ -1,5 +1,8 @@
 import csv
 from collections import Counter
+from pathlib import Path
+
+import pytest
 
 from supplement_label_check.cli import main
 
@@ -38,6 +41,94 @@ def _write_csv(path, header, rows):
 def _read_csv(path):
     with path.open(encoding="utf-8-sig", newline="") as file:
         return list(csv.DictReader(file))
+
+
+def _run_handoff(source, output):
+    return main([
+        "compare-specs", str(source / "proof.csv"), str(source / "approved.csv"),
+        "--scope", str(source / "due.csv"), "--weekly-handoff", "--output-dir", str(output),
+    ])
+
+
+def test_handoff_prefers_canonical_headers_to_legacy_export_columns(tmp_path):
+    source = Path(__file__).resolve().parents[1] / "examples" / "release-exports"
+    assert _run_handoff(source, tmp_path) == 1
+
+    difference, = _read_csv(tmp_path / "spec-differences.csv")
+    assert (difference["SKU"], difference["Revision"], difference["Proof"], difference["Approved"]) == (
+        "007318", "R05", "72 capsules", "60 capsules",
+    )
+    assert [row["Status"] for row in _read_csv(tmp_path / "proof-status.csv")] == [
+        "Differences found", "No differences in compared fields",
+    ]
+
+
+def test_handoff_normalizes_canonical_headers_in_single_record_release_exports(tmp_path):
+    # Excel-style UTF-8 BOM and CRLF, with the conflicting legacy columns before the current columns.
+    (tmp_path / "proof.csv").write_bytes((
+        "SKU,Version,Ingredient ID,Amount per Serving,Unit,Bottle Count,"
+        " ARTWORK  REV , NET   CONTENTS (CAPSULES) ,Supplier\r\n"
+        '000051,R02,VC-01,"1,250.0",mg,"72,0",R03,72,Sample Qu\u00e9bec\r\n'
+    ).encode("utf-8-sig"))
+    _write_csv(tmp_path / "approved.csv", (
+        "SKU", "Ingredient ID", "Amount per Serving", "Unit", "Net Contents (capsules)", "Bottle Count",
+    ), (("000051", "VC-01", "1250.00", "mg", "60", "72"),))
+    _write_csv(tmp_path / "due.csv", ("SKU", "Artwork Revision", " artwork rev "), (("000051", "R01", "R03"),))
+    output = tmp_path / "handoff"
+
+    assert _run_handoff(tmp_path, output) == 1
+    difference, = _read_csv(output / "spec-differences.csv")
+    assert (difference["Problem"], difference["Proof"], difference["Approved"]) == (
+        "Count differs", "72 capsules", "60 capsules",
+    )
+    status, = _read_csv(output / "proof-status.csv")
+    assert (status["SKU"], status["Revision"], status["Supplier"], status["Status"]) == (
+        "000051", "R03", "Sample Qu\u00e9bec", "Differences found",
+    )
+
+
+def test_handoff_keeps_blank_canonical_count_when_alias_matches_approved(tmp_path):
+    _write_csv(tmp_path / "proof.csv", (
+        "SKU", "Artwork Rev", "Ingredient ID", "Amount per Serving", "Unit", "Bottle Count", "Net Contents (capsules)",
+    ), (("000051", "R03", "VC-01", "25", "mg", "60", ""),))
+    _write_csv(tmp_path / "approved.csv", (
+        "SKU", "Ingredient ID", "Amount per Serving", "Unit", "Net Contents (capsules)",
+    ), (("000051", "VC-01", "25", "mg", "60"),))
+    _write_csv(tmp_path / "due.csv", ("SKU", "Artwork Rev"), (("000051", "R03"),))
+    output = tmp_path / "handoff"
+
+    assert _run_handoff(tmp_path, output) == 1
+    difference, = _read_csv(output / "spec-differences.csv")
+    assert (difference["Problem"], difference.get("Proof", ""), difference["Approved"]) == (
+        "Proof count is blank", "", "60 capsules",
+    )
+
+
+@pytest.mark.parametrize(("header", "row", "error"), [
+    pytest.param(
+        "SKU,Version,Ingredient ID,Amount per Serving,Unit,Net Contents (capsules),Artwork Revision\r\n",
+        "000051,R01,VC-01,25,mg,60,R03\r\n",
+        "line 1, column 7: duplicate header 'Artwork Revision'",
+        id="ambiguous-revision-aliases",
+    ),
+    pytest.param(
+        "SKU,Version,Ingredient ID,Amount per Serving,Unit,Net Contents (capsules),Artwork Rev\r\n",
+        "000051,R01,VC-01,25,mg,60\r\n",
+        "line 2, column 'Artwork Rev': missing field",
+        id="short-row-after-ignored-alias",
+    ),
+])
+def test_handoff_rejects_ambiguous_or_misaligned_release_exports(tmp_path, capsys, header, row, error):
+    (tmp_path / "proof.csv").write_bytes((header + row).encode("utf-8-sig"))
+    _write_csv(tmp_path / "approved.csv", (
+        "SKU", "Ingredient ID", "Amount per Serving", "Unit", "Net Contents (capsules)",
+    ), (("000051", "VC-01", "25", "mg", "60"),))
+    _write_csv(tmp_path / "due.csv", ("SKU", "Artwork Rev"), (("000051", "R03"),))
+    output = tmp_path / "handoff"
+
+    assert _run_handoff(tmp_path, output) == 2
+    assert f"proof.csv, {error}" in capsys.readouterr().err
+    assert not output.exists()
 
 
 def make_weekly_exports(directory):

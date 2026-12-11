@@ -115,6 +115,32 @@ def test_cli_prints_artwork_details_on_a_legacy_console(tmp_path):
     assert directions in markdown and directions in pdf.pages[0].extract_text()
 
 
+@pytest.mark.parametrize("command", ["prepare-specs", "compare-specs"])
+def test_spec_commands_report_unicode_output_paths_on_an_ascii_console(tmp_path, command):
+    output = "specs-é"
+    if command == "prepare-specs":
+        source = ROOT / "examples" / "french-formulation"
+        options = [
+            str(source / "due.csv"), "--column-map", str(source / "column-map.csv"), "--decimal-comma",
+        ]
+        expected_status, expected_file = 0, "proof.csv"
+    else:
+        source = ROOT / "examples" / "release-exports"
+        options = ["--scope", str(source / "due.csv"), "--weekly-handoff"]
+        expected_status, expected_file = 1, "proof-status.csv"
+    run = subprocess.run(
+        [sys.executable, "-m", "supplement_label_check", command, str(source / "proof.csv"),
+         str(source / "approved.csv"), *options, "--output-dir", output],
+        cwd=tmp_path, capture_output=True, encoding="ascii",
+        env={**os.environ, "PYTHONIOENCODING": "ascii:strict"},
+    )
+
+    assert run.returncode == expected_status, run.stderr
+    assert run.stderr == ""
+    assert rf"See specs-\xe9/{expected_file}" in run.stdout
+    assert (tmp_path / output / expected_file).is_file()
+
+
 @pytest.mark.parametrize("caption", ["Supplement Facts", "Supplement Facts-Vitamin D3 Softgels"])
 def test_cli_reports_one_manual_check_for_a_supplement_facts_image(tmp_path, caption):
     label = tmp_path / "label.txt"
