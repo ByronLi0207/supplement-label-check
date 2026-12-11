@@ -16,7 +16,7 @@ from .serving_dose import EVIDENCE_LABELS, MISMATCH_ID, MISMATCH_TITLE, ServingD
 _INVALID_MANIFEST_CHARACTER = re.compile(r"[\x00\udc80-\udcff]")
 _FORMULA_PREFIXES = ("=", "+", "-", "@", "＝", "＋", "－", "＠")
 CORRECTION_FIELDS = (
-    "SKU", "Revision", "Supplier", "Artwork File", "Label",
+    "SKU", "Revision", "Lot Number", "Supplier", "Artwork File", "Label",
     "Rule", "Problem", "Label Lines", "Artwork Source", "Label Text",
 )
 
@@ -32,6 +32,7 @@ class LabelRow:
     supplier: str = ""
     artwork_file: str = ""
     worksheet: Optional[str] = None
+    lot_number: str = ""
 
 
 def _manifest_lines(file: TextIO, manifest: Path) -> Iterator[str]:
@@ -101,6 +102,7 @@ def read_manifest(manifest: Path, markets: Collection[str], *, corrections: bool
                     f"{manifest}, line {header_line}, column {name!r}: missing required header. "
                     "Use a comma-separated CSV with market and label headers."
                 )
+        lot_column = "lot number" if "lot number" in columns else "lot"
         for line, row in records:
             values = dict(zip(columns, row))
             market = values.get("market", "").strip().casefold()
@@ -117,10 +119,11 @@ def read_manifest(manifest: Path, markets: Collection[str], *, corrections: bool
                     f"CSV {manifest}, line {line}, columns 'revision' and 'version': conflicting values. "
                     "Use the same value in both columns or leave one empty."
                 )
-            supplier = artwork_file = ""
+            supplier = artwork_file = lot_number = ""
             if corrections:
                 supplier = values.get("supplier", "")
                 artwork_file = values.get("artwork file", "")
+                lot_number = values.get(lot_column, "")
                 artwork_rev = values.get("artwork rev", "")
                 if not error and artwork_rev.strip():
                     if draft and draft != artwork_rev:
@@ -133,7 +136,7 @@ def read_manifest(manifest: Path, markets: Collection[str], *, corrections: bool
                     else:
                         draft = artwork_rev
             yield LabelRow(line, market, label, values.get("sku", ""), draft, error, supplier, artwork_file,
-                           worksheet=values.get("worksheet") or None)
+                           worksheet=values.get("worksheet") or None, lot_number=lot_number)
 
 
 def correction_rows(
@@ -153,6 +156,8 @@ def correction_rows(
             "Rule": rule, "Problem": problem, "Label Lines": locations,
             "Label Text": "\n".join(excerpts) if excerpts else "No matching text",
         }
+        if row.lot_number.strip():
+            issue["Lot Number"] = row.lot_number
         if source_rows:
             export_rows = sorted({
                 source_row
@@ -184,14 +189,14 @@ def correction_rows(
 
 def correction_markdown_fields(rows: list[dict]) -> tuple[str, ...]:
     """Keep the transcript path visible when the artwork file is missing."""
-    fields = ("SKU", "Revision", "Artwork File")
+    fields = ("SKU", "Revision", "Lot Number", "Artwork File")
     if any(not row["Artwork File"].strip() for row in rows):
         fields += ("Label",)
     fields += ("Problem", "Label Lines", "Artwork Source", "Label Text")
     if rows:
         fields = tuple(field for field in fields if any(row.get(field, "").strip() for row in rows))
     else:
-        fields = tuple(field for field in fields if field != "Artwork Source")
+        fields = tuple(field for field in fields if field not in ("Lot Number", "Artwork Source"))
     return fields
 
 

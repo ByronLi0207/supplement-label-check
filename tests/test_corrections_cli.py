@@ -13,6 +13,50 @@ from supplement_label_check.cli import main
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples" / "inputs"
 PRINT_QUEUE = EXAMPLES.parent / "print-queue" / "weekly-print-queue.csv"
 PREPRESS_QUEUE = EXAMPLES.parent / "carton-prepress" / "weekly-prepress.csv"
+RECEIVING_QUEUE = EXAMPLES.parent / "warehouse-receiving" / "weekly-receipts.csv"
+
+
+@pytest.mark.parametrize("output_format", ["csv", "markdown"])
+def test_batch_corrections_identify_the_affected_receiving_lot(tmp_path, capsys, output_format):
+    assert main([
+        "batch", str(RECEIVING_QUEUE), "--corrections", "--format", output_format,
+        "--output-dir", str(tmp_path),
+    ]) == 1
+    assert "Corrections found: 1. Labels checked: 2." in capsys.readouterr().out
+
+    if output_format == "csv":
+        with (tmp_path / "corrections.csv").open(encoding="utf-8-sig", newline="") as file:
+            [row] = list(csv.DictReader(file))
+        assert (row["SKU"], row["Revision"], row["Lot Number"], row["Artwork File"], row["Rule"]) == (
+            "006204", "R07", "000742", "006204_R07.pdf", "CA-05",
+        )
+    else:
+        table = (tmp_path / "corrections.md").read_text(encoding="utf-8")
+        assert "| SKU | Revision | Lot Number | Artwork File |" in table
+        assert "| 006204 | R07 | 000742 | 006204&#95;R07.pdf | Missing text cue for Expiry date |" in table
+
+
+@pytest.mark.parametrize(("headers", "values", "expected"), [
+    pytest.param("Lot,Lot Number", "old,000742", "000742", id="preferred-heading"),
+    pytest.param("Lot", "000742", "000742", id="legacy-heading"),
+    pytest.param("Lot,Lot Number", "old,", None, id="blank-preferred-value"),
+])
+def test_batch_corrections_use_the_lot_alias_only_when_the_preferred_header_is_absent(
+    tmp_path, headers, values, expected,
+):
+    transcript = RECEIVING_QUEUE.parent / "receipts" / "RCV-1042.txt"
+    manifest = tmp_path / "receipts.csv"
+    manifest.write_bytes((
+        f"Market,Label,{headers}\r\n"
+        f'CA,"{transcript}",{values}\r\n'
+    ).encode("utf-8-sig"))
+
+    assert main(["batch", str(manifest), "--corrections", "--output-dir", str(tmp_path)]) == 1
+
+    with (tmp_path / "corrections.csv").open(encoding="utf-8-sig", newline="") as file:
+        [row] = list(csv.DictReader(file))
+    assert row.get("Lot Number") == expected
+    assert row["Rule"] == "CA-05"
 
 
 def test_batch_corrections_checks_the_worksheet_for_each_proof(tmp_path, capsys):

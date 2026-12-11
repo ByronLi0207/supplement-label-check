@@ -242,6 +242,22 @@ Corrections found: 1. Labels checked: 2.
 See carton-fixes/corrections.csv.
 ```
 
+For receiving inspection, include `Lot Number` in the batch list to identify the affected inventory lot in CSV and Markdown corrections. The legacy `Lot` heading is used only if the `Lot Number` heading is absent. [Sample receiving list](../examples/warehouse-receiving/weekly-receipts.csv)
+
+```sh
+supplement-label-check batch examples/warehouse-receiving/weekly-receipts.csv --corrections --output-dir receiving-fixes
+```
+
+```text
+Corrections found: 1. Labels checked: 2.
+See receiving-fixes/corrections.csv.
+```
+
+```csv
+SKU,Revision,Lot Number,Supplier,Artwork File,Rule,Problem,Label Text
+006204,R07,000742,Sample North Supply,006204_R07.pdf,CA-05,Missing text cue for Expiry date,No matching text
+```
+
 ## Compare a proof with approved specs
 
 Use the [sample proof](../examples/spec-draft.csv) and [approved specs](../examples/spec-approved.csv) from the root of a clone.

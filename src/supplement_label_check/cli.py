@@ -186,7 +186,7 @@ def _batch_main(argv) -> int:
             if output_format == "markdown":
                 fields = batch.correction_markdown_fields(corrections)
             elif not corrections:
-                fields = tuple(field for field in fields if field != "Artwork Source")
+                fields = tuple(field for field in fields if field not in ("Lot Number", "Artwork Source"))
             output = table_file(
                 "corrections", fields, corrections, output_format, once=("Revision", "Artwork File", "Label"),
             )
