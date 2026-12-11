@@ -52,7 +52,7 @@ _US_AREA_CODES = frozenset("""
     951 952 954 956 959 970 971 972 973 975 978 979 980 983 984 985 986 989
 """.split())
 
-VEGETABLE_CAPSULE = r"vegetable[ \t]+capsule(?:s|\(s\))?"
+VEGETABLE_CAPSULE = r"(?:vegetable|vegetarian|vegan)[ \t]+capsule(?:s|\(s\))?"
 _FORM = (
     rf"(?:tablets?|capsules?|{VEGETABLE_CAPSULE}|caplets?|(?:soft[ -]?)?gelcaps?|soft[ -]?gels?|"
     r"gumm(?:y|ies)|packets?|sachets?|chews?|lozenges?)"

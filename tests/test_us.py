@@ -48,6 +48,8 @@ def test_dsld_vegetable_capsule_serving_size():
 
 @pytest.mark.parametrize(("package", "serving", "status", "lines"), [
     ("60 Capsules", "500 mg", "review", ((2, 2), (4, 4))),
+    ("120 Vegetarian Capsules", "1000 mg", "review", ((2, 2), (4, 4))),
+    ("Net Contents 120 Vegan Capsules", "1000 mg", "review", ((2, 2), (4, 4))),
     ("Net Contents 60 Tablets", "5 mL", "review", ((2, 2), (4, 4))),
     ("60 Capsules", "1 capsule (500 mg)", "present", ((4, 4),)),
     ("60 Capsules", "500 mg (1 capsule)", "present", ((4, 4),)),
