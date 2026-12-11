@@ -50,7 +50,7 @@ For the NIH case, follow its setup in an empty directory.
 | --- | --- |
 | [Check a Canadian label](docs/guide.md#check-a-canadian-label) | `supplement-label-check ca examples/inputs/ca-gaps.txt --output-dir demo/ca-gaps` |
 | [Check a list of labels](docs/guide.md#check-a-list-of-labels) | `supplement-label-check batch examples/batch.csv --output-dir batch-report` |
-| [Compare a proof with approved specs](docs/guide.md#compare-a-proof-with-approved-specs) | `supplement-label-check compare-specs --help` |
+| [Compare a proof with approved specs](docs/guide.md#compare-a-proof-with-approved-specs) | `supplement-label-check compare-specs examples/spec-draft.csv examples/spec-approved.csv --output-dir spec-report` |
 | [Make a correction list](docs/guide.md#make-a-correction-list) | `supplement-label-check batch examples/artwork-list.csv --output-dir fixes --corrections` |
 | [Check serving size and directions](docs/guide.md#compare-the-serving-size-with-the-directions) | `supplement-label-check us examples/inputs/us-serving-dose-mismatch.txt --output-dir dose` |
 | [Check an NIH label record](docs/case-dsld.md) | `supplement-label-check us dsld-256020.txt --output-dir report` |
