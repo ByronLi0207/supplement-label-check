@@ -182,6 +182,20 @@ Each row that fails validation or points to an unreadable transcript gets an err
 
 Add `--artwork-exports` to read `.csv` and `.xlsx` paths in `Label` using the [artwork export format](#check-an-artwork-export). The same list can include plain text transcripts, and exact `panel` and `text` headings still take precedence over aliases.
 
+For scheduled reviews, add `--fail-on-dose-conflict` to return exit code `1` for a serving size and directions conflict. Input errors still return `2`. [Sample review queue](../examples/weekly-dose-queue.csv)
+
+```sh
+status=0
+supplement-label-check batch examples/weekly-dose-queue.csv --output-dir dose-queue --fail-on-dose-conflict || status=$?
+printf 'Batch exit: %s\n' "$status"
+```
+
+```text
+Labels checked: 2. Labels with missing text cues: 0. Labels with ambiguous matches: 0. Rows with errors: 0. Labels with serving size and directions conflicts: 1.
+See dose-queue/summary.csv or dose-queue/summary.json.
+Batch exit: 1
+```
+
 See [Exit codes for scripts](#exit-codes-for-scripts) if you run the tool from a script.
 
 ### Make a correction list
@@ -215,7 +229,18 @@ Corrections found: 1. Labels checked: 2.
 See print-fixes/corrections.csv.
 ```
 
-`Artwork Source` names the export and gives the first physical line of each CSV record or the row on the first XLSX worksheet that contains matching copy. The correction for `004730_R06.pdf` shows `004730_R06_copy.csv (rows 5, 11)` in that column.
+`Artwork Source` names the export and gives the first physical line of each CSV record or the XLSX worksheet row that contains matching copy. The correction for `004730_R06.pdf` shows `004730_R06_copy.csv (rows 5, 11)` in that column.
+
+With `--artwork-exports`, put the exact XLSX tab name in the optional `Worksheet` column of the [batch list](../examples/carton-prepress/weekly-prepress.csv). Quote names with leading spaces. An empty worksheet field uses the first tab for XLSX or the usual reader for other file types. The correction for `008402_R08.pdf` shows `week-50-copy.xlsx, worksheet 'Carton A R08' (rows 5, 10)`.
+
+```sh
+supplement-label-check batch examples/carton-prepress/weekly-prepress.csv --output-dir carton-fixes --artwork-exports --corrections
+```
+
+```text
+Corrections found: 1. Labels checked: 2.
+See carton-fixes/corrections.csv.
+```
 
 ## Compare a proof with approved specs
 
@@ -303,7 +328,7 @@ Export the proof, approved master, and due list as UTF-8 CSV files. Export headi
 
 Keep SKU and revision columns as text to preserve leading zeros. Use one due-list row per SKU and revision. Keep each amount separate from its unit, such as `400` and `mcg DFE`. Use the same units in the proof and approved master.
 
-Copy the [sample column map](../examples/weekly-column-map.csv) and set one row per heading you want to keep. Use `proof`, `approved`, or `scope` in `Export`. Copy the export heading and its punctuation into `Source Column` and use the comparison heading in `CSV Column`. The command matches headings regardless of case or extra spaces and skips unmapped columns. It keeps the ID text, removes thousands separators from numbers, and writes due dates as `YYYY-MM-DD`. Format day-first dates as `yyyy-mm-dd` in the workbook before exporting. For example, export 10 December 2026 as `2026-12-10` because `10/12/2026` is read as October 12.
+Copy the [sample column map](../examples/weekly-column-map.csv) and set one row per heading you want to keep. Use `proof`, `approved`, or `scope` in `Export`. Copy the export heading and its punctuation into `Source Column` and use the comparison heading in `CSV Column`. The command matches headings regardless of case or extra spaces and skips unmapped columns. It keeps the ID text, removes thousands separators from numbers, and writes due dates as `YYYY-MM-DD`.
 
 Run this from the root of a clone with the synthetic [proof export](../examples/weekly-raw-proof.csv), [approved master](../examples/weekly-raw-approved.csv), and [due list](../examples/weekly-raw-scope.csv).
 
@@ -318,6 +343,20 @@ See demo/prepared/proof.csv, demo/prepared/approved.csv, demo/prepared/scope.csv
 
 In `proof.csv`, SKU `004226` keeps its leading zeros and the quoted `"1,250.5"` becomes `1250.5` in the amount column.
 
+Add `--day-first-dates` for a [due list](../examples/weekly-day-first-scope.csv) that uses `D/M/YYYY` throughout, with optional year-first dates. In this example, `08/01/2027` becomes `2027-01-08` in the handoff. By default, dates with the year last are read month first.
+
+```sh
+supplement-label-check prepare-specs examples/weekly-raw-proof.csv examples/weekly-raw-approved.csv examples/weekly-day-first-scope.csv --column-map examples/weekly-column-map.csv --day-first-dates --output-dir demo/day-first-prepared
+supplement-label-check compare-specs demo/day-first-prepared/proof.csv demo/day-first-prepared/approved.csv --scope demo/day-first-prepared/scope.csv --weekly-handoff --output-dir demo/day-first-handoff
+```
+
+```text
+Rows prepared. Proof: 4. Approved: 4. Due list: 2.
+See demo/day-first-prepared/proof.csv, demo/day-first-prepared/approved.csv, demo/day-first-prepared/scope.csv.
+Proofs due: 2. No differences in compared fields: 1. Differences found: 0. Proofs not received: 1. Approved specs missing: 0.
+See demo/day-first-handoff/proof-status.csv and demo/day-first-handoff/spec-differences.csv.
+```
+
 For comma-delimited exports that use a decimal comma in both the proof and approved files, add `--decimal-comma` and quote cells containing a comma. Space-grouped thousands are accepted, and the prepared CSVs use decimal points for amounts, counts, and numeric %DV.
 
 ```sh
@@ -331,7 +370,7 @@ See demo/french-prepared/proof.csv, demo/french-prepared/approved.csv, demo/fren
 
 #### Report weekly proof status
 
-Add `--proof-status` to the weekly comparison to get one row per expected SKU and revision. The comparison checks ingredients, amounts per serving and their units, capsules per bottle, supplied capsules per serving, and supplied numeric %DV. Include `Due Date` in the due list to carry the deadline into the report. Use `YYYY-MM-DD`, `YYYY/M/D`, or US month-first `M/D/YYYY` or `M-D-YYYY`. Convert day-first dates to `YYYY-MM-DD` in the source workbook before exporting. The report writes dates as `YYYY-MM-DD`.
+Add `--proof-status` to the weekly comparison to get one row per expected SKU and revision. The comparison checks ingredients, amounts per serving and their units, capsules per bottle, supplied capsules per serving, and supplied numeric %DV. Include `Due Date` in the due list to carry the deadline into the report. Use `YYYY-MM-DD`, `YYYY/M/D`, or US month-first `M/D/YYYY` or `M-D-YYYY`. For day-first dates, use `prepare-specs --day-first-dates` to produce an ISO date. The report writes dates as `YYYY-MM-DD`.
 
 The report uses the supplier and artwork file from the due list when supplied. For a received proof, blank values can come from the proof export or artwork register. For a missing proof, `Artwork File` is the expected file from the due list. Import identifier columns as Text in Excel to keep leading zeros.
 
@@ -507,7 +546,7 @@ python -m pytest -q
 | Command | `0` | `1` | `2` |
 | --- | --- | --- | --- |
 | `us` or `ca` | Both reports were written, even if they list findings. | Unused. | Input or output error. |
-| `batch` | All labels were checked and none had missing or unclear text. Serving size and directions conflicts alone also give `0`. | At least one label had missing or unclear text. | Input or output error, including a failed row even if the command wrote the summaries. |
+| `batch` | All labels were checked without a finding that triggers review. | At least one label had missing or unclear text, or `--fail-on-dose-conflict` was set and a label had a serving size and directions conflict. | Input or output error, including a failed row even if the command wrote the summaries. |
 | `batch --corrections` | The correction list is empty. | The list has at least one correction. | Input or output error. |
 | `compare-specs` | The difference table is empty. | The table lists differences or, with `--scope`, missing proofs. | Input or output error. |
 | `compare-specs --proof-status` or `--weekly-handoff` (with `--scope`) | All expected proofs match on the fields checked. | The status report lists differences, missing proofs, or missing approved specs. | Input or output error. |

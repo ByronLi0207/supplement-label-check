@@ -137,6 +137,8 @@ def _batch_main(argv) -> int:
     parser.add_argument("--output-dir", required=True, type=Path, help="directory for new output files")
     parser.add_argument("--artwork-exports", action="store_true",
                         help="read .csv and .xlsx label files as artwork exports")
+    parser.add_argument("--fail-on-dose-conflict", action="store_true",
+                        help="return exit code 1 for serving size and directions conflicts in batch summaries")
     parser.add_argument("--corrections", action="store_true", help="write one table with a row per issue")
     parser.add_argument("--format", choices=("csv", "markdown"), help="format for the corrections table (default: csv)")
     args = parser.parse_args(argv)
@@ -155,8 +157,12 @@ def _batch_main(argv) -> int:
                 continue
             try:
                 source_rows = [] if args.artwork_exports and args.corrections else None
+                path = args.label_list.parent / row.label
+                worksheet = row.worksheet if args.artwork_exports else None
+                if worksheet is not None and path.suffix.lower() != ".xlsx":
+                    raise artwork.ArtworkError("the 'worksheet' column requires an XLSX artwork export.")
                 text, _ = _read_label(
-                    args.label_list.parent / row.label, artwork_exports=args.artwork_exports, source_rows=source_rows,
+                    path, artwork_exports=args.artwork_exports, source_rows=source_rows, worksheet=worksheet,
                 )
                 report = _check_text(row.market, text)
             except (OSError, TranscriptError, artwork.ArtworkError) as error:
@@ -186,7 +192,7 @@ def _batch_main(argv) -> int:
             )
             _write_outputs(args.output_dir, (output,))
             print(f"Corrections found: {len(corrections)}. Labels checked: {len(rows)}.")
-            print(f"See {args.output_dir / output[0]}.")
+            _print_terminal(f"See {args.output_dir / output[0]}.")
             return int(bool(corrections))
         _write_outputs(args.output_dir, batch.summary_files(rows))
     except FileExistsError as error:
@@ -205,8 +211,9 @@ def _batch_main(argv) -> int:
     dose_summary = f" Labels with serving size and directions conflicts: {with_dose_conflict}." if with_dose_conflict else ""
     print(f"Labels checked: {len(checked)}. Labels with missing text cues: {with_missing}. "
           f"Labels with ambiguous matches: {with_ambiguity}. Rows with errors: {row_errors}.{dose_summary}")
-    print(f"See {args.output_dir / 'summary.csv'} or {args.output_dir / 'summary.json'}.")
-    return 2 if row_errors else int(with_missing > 0 or with_ambiguity > 0)
+    _print_terminal(f"See {args.output_dir / 'summary.csv'} or {args.output_dir / 'summary.json'}.")
+    needs_review = bool(with_missing or with_ambiguity or (args.fail_on_dose_conflict and with_dose_conflict))
+    return 2 if row_errors else int(needs_review)
 
 
 def _compare_specs_main(argv) -> int:
@@ -289,11 +296,14 @@ def _prepare_specs_main(argv) -> int:
     parser.add_argument("--column-map", required=True, type=Path, help="CSV with Export, Source Column and CSV Column")
     parser.add_argument("--decimal-comma", action="store_true",
                         help="read decimal commas and space-grouped thousands in the proof and approved exports")
+    parser.add_argument("--day-first-dates", action="store_true",
+                        help="read D/M/YYYY due dates in the due-list export")
     parser.add_argument("--output-dir", required=True, type=Path, help="directory for the three prepared CSVs")
     args = parser.parse_args(argv)
     try:
         counts, outputs = prepare_spec_exports(
             args.proof, args.approved, args.scope, args.column_map, decimal_comma=args.decimal_comma,
+            day_first_dates=args.day_first_dates,
         )
         _write_outputs(args.output_dir, outputs)
     except FileExistsError as error:

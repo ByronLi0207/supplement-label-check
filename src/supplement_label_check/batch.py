@@ -31,6 +31,7 @@ class LabelRow:
     error: str
     supplier: str = ""
     artwork_file: str = ""
+    worksheet: Optional[str] = None
 
 
 def _manifest_lines(file: TextIO, manifest: Path) -> Iterator[str]:
@@ -131,7 +132,8 @@ def read_manifest(manifest: Path, markets: Collection[str], *, corrections: bool
                         )
                     else:
                         draft = artwork_rev
-            yield LabelRow(line, market, label, values.get("sku", ""), draft, error, supplier, artwork_file)
+            yield LabelRow(line, market, label, values.get("sku", ""), draft, error, supplier, artwork_file,
+                           worksheet=values.get("worksheet") or None)
 
 
 def correction_rows(
@@ -158,10 +160,15 @@ def correction_rows(
                 for source_row in source_rows[first - 1:last]
                 if source_row is not None
             })
+            source = Path(row.label).name
+            if row.worksheet is not None:
+                source += f", worksheet {row.worksheet!r}"
             if export_rows:
                 noun = "row" if len(export_rows) == 1 else "rows"
                 numbers = ", ".join(map(str, export_rows))
-                issue["Artwork Source"] = f"{Path(row.label).name} ({noun} {numbers})"
+                source += f" ({noun} {numbers})"
+            if export_rows or row.worksheet is not None:
+                issue["Artwork Source"] = source
         issues.append(issue)
 
     for finding in findings:

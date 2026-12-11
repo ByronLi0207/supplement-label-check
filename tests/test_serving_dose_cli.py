@@ -107,6 +107,56 @@ def test_pdf_first_page_composes_french_accents_in_dose_evidence(tmp_path):
     assert "Posologie : Adultes : Prendre 1 comprimé avec un repas." in first_page
 
 
+def test_batch_can_route_dose_conflicts_to_review_by_exit_code(tmp_path):
+    manifest = INPUTS.parent / "weekly-dose-queue.csv"
+    routine = run_cli(tmp_path, "batch", manifest, "--output-dir", "routine")
+    review = run_cli(tmp_path, "batch", manifest, "--output-dir", "review", "--fail-on-dose-conflict")
+
+    assert routine.returncode == 0, routine.stderr
+    assert review.returncode == 1, review.stderr
+    for name in ("summary.csv", "summary.json"):
+        assert (tmp_path / "routine" / name).read_bytes() == (tmp_path / "review" / name).read_bytes()
+    with (tmp_path / "review" / "summary.csv").open(encoding="utf-8-sig", newline="") as stream:
+        assert [(row["revision"], row["issue_lines"]) for row in csv.DictReader(stream)] == [
+            ("R04", ""), ("R05", "SERVING-DOSE-MISMATCH: 6, 12"),
+        ]
+
+
+def test_batch_dose_exit_accepts_single_matching_unicode_label(tmp_path):
+    label = "Citrus, Québec.txt"
+    transcript = (INPUTS / "us-complete.txt").read_text(encoding="utf-8").replace("\n", "\r\n")
+    (tmp_path / label).write_bytes(transcript.encode("utf-8-sig"))
+    manifest = f'Market,Label,SKU,Revision\r\nUS,"{label}",004812,R04\r\n'
+    (tmp_path / "matching.csv").write_bytes(manifest.encode("utf-8-sig"))
+
+    run = run_cli(tmp_path, "batch", "matching.csv", "--output-dir", "summary", "--fail-on-dose-conflict")
+
+    assert run.returncode == 0, run.stderr
+    with (tmp_path / "summary" / "summary.csv").open(encoding="utf-8-sig", newline="") as stream:
+        [row] = csv.DictReader(stream)
+    assert (row["sku"], row["label"], row["issue_lines"], row["error"]) == ("004812", label, "", "")
+
+
+def test_batch_dose_exit_keeps_error_priority_and_conflict_evidence(tmp_path):
+    transcript = EXAMPLE.read_text(encoding="utf-8").replace("\n", "\r\n")
+    (tmp_path / "review.txt").write_bytes(transcript.encode("utf-8-sig"))
+    manifest = "Market,Label,SKU,Revision\r\nUS,review.txt,004812,R05\r\nUS,,004812,R06\r\n"
+    (tmp_path / "unreadable.csv").write_bytes(manifest.encode("utf-8-sig"))
+
+    run = run_cli(tmp_path, "batch", "unreadable.csv", "--output-dir", "summary", "--fail-on-dose-conflict")
+
+    assert run.returncode == 2, run.stderr
+    assert "Rows with errors: 1. Labels with serving size and directions conflicts: 1." in run.stdout
+    with (tmp_path / "summary" / "summary.csv").open(encoding="utf-8-sig", newline="") as stream:
+        [conflict, invalid] = csv.DictReader(stream)
+    assert (conflict["revision"], conflict["issue_lines"], conflict["error"]) == (
+        "R05", "SERVING-DOSE-MISMATCH: 6, 12", "",
+    )
+    assert (invalid["revision"], invalid["issue_lines"], invalid["error"]) == (
+        "R06", "", "column 'label': expected a nonempty file path on one line",
+    )
+
+
 @pytest.mark.parametrize("invalid_label", [False, True])
 def test_batch_exports_conflict_from_spreadsheet_csv(tmp_path, invalid_label):
     example_text = EXAMPLE.read_text(encoding="utf-8").replace("\n", "\r\n")

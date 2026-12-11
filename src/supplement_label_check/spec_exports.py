@@ -129,7 +129,7 @@ def _normalize_decimal_commas(row: _Row) -> None:
         row.values[column] = value.translate(_DECIMAL_COMMA_TRANSLATION)
 
 
-def _normalize_values(row: _Row, *, decimal_comma: bool) -> None:
+def _normalize_values(row: _Row, *, decimal_comma: bool, day_first_dates: bool) -> None:
     for column in ("sku", "artwork rev", "ingredient id"):
         if column in row.headers:
             row.values[column] = _required_value(row, column)
@@ -143,11 +143,11 @@ def _normalize_values(row: _Row, *, decimal_comma: bool) -> None:
     if daily_value is not None:
         row.values["%dv"] = format(daily_value, "f")
     if "due date" in row.headers:
-        row.values["due date"] = _due_date(row)
+        row.values["due date"] = _due_date(row, day_first=day_first_dates)
 
 
 def _prepare_export(
-    path: Path, export: str, mapping: dict[str, _Row], *, decimal_comma: bool,
+    path: Path, export: str, mapping: dict[str, _Row], *, decimal_comma: bool, day_first_dates: bool,
 ) -> tuple[int, tuple[str, bytes]]:
     columns = [name for name in _COLUMNS[export] if _normalized(name) in mapping]
     sources = {target: _normalized(row.get("source column")) for target, row in mapping.items()}
@@ -170,20 +170,20 @@ def _prepare_export(
         for count, row in enumerate(rows, start=1):
             values = {target: row.get(source) for target, source in sources.items()}
             mapped = _Row(path, row.line, values, mapped_headers)
-            _normalize_values(mapped, decimal_comma=decimal_comma)
+            _normalize_values(mapped, decimal_comma=decimal_comma, day_first_dates=day_first_dates)
             writer.writerow(mapped.get(name) for name in names)
     return count, (f"{export}.csv", output.getvalue().encode("utf-8-sig"))
 
 
 def prepare_spec_exports(
     proof_path: Path, approved_path: Path, scope_path: Path, column_map: Path,
-    *, decimal_comma: bool = False,
+    *, decimal_comma: bool = False, day_first_dates: bool = False,
 ) -> tuple[tuple[int, ...], tuple[tuple[str, bytes], ...]]:
     """Read the three exports and return row counts and normalized CSV contents."""
     mapping = _column_map(column_map)
     exports = {"proof": proof_path, "approved": approved_path, "scope": scope_path}
     counts, outputs = zip(*(
-        _prepare_export(path, export, mapping[export], decimal_comma=decimal_comma)
+        _prepare_export(path, export, mapping[export], decimal_comma=decimal_comma, day_first_dates=day_first_dates)
         for export, path in exports.items()
     ))
     return counts, outputs

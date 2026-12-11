@@ -1,6 +1,10 @@
 import csv
+import os
 from pathlib import Path
+import subprocess
+import sys
 
+from openpyxl import load_workbook
 import pytest
 
 from supplement_label_check.cli import main
@@ -8,6 +12,103 @@ from supplement_label_check.cli import main
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples" / "inputs"
 PRINT_QUEUE = EXAMPLES.parent / "print-queue" / "weekly-print-queue.csv"
+PREPRESS_QUEUE = EXAMPLES.parent / "carton-prepress" / "weekly-prepress.csv"
+
+
+def test_batch_corrections_checks_the_worksheet_for_each_proof(tmp_path, capsys):
+    out = tmp_path / "out"
+
+    result = main([
+        "batch", str(PREPRESS_QUEUE), "--output-dir", str(out), "--artwork-exports", "--corrections",
+    ])
+
+    assert result == 1
+    assert "Corrections found: 1. Labels checked: 2." in capsys.readouterr().out
+    with (out / "corrections.csv").open(encoding="utf-8-sig", newline="") as file:
+        [row] = list(csv.DictReader(file))
+    assert (row["SKU"], row["Revision"], row["Artwork File"], row["Rule"]) == (
+        "008402", "R08", "008402_R08.pdf", "SERVING-DOSE-MISMATCH",
+    )
+    assert row["Artwork Source"] == "week-50-copy.xlsx, worksheet 'Carton A R08' (rows 5, 10)"
+    assert row["Label Text"] == "Serving Size: 2 Capsules\nDirections: Adults take 3 capsules with a meal."
+
+
+@pytest.mark.parametrize("title", ["Café R08 ", " "])
+def test_batch_uses_literal_worksheet_title_and_canonical_copy_columns(tmp_path, title):
+    book = load_workbook(PREPRESS_QUEUE.with_name("week-50-copy.xlsx"))
+    book["Carton B R03"].title = "Cafe R08"
+    current = book["Carton A R08"]
+    current.title = title
+    current["C1"] = "Artwork Text"
+    current["D1"] = "Panel Name"
+    current["C5"] = "Serving Size: 19 Capsules"
+    current["C10"] = "Directions: Adults take 19 capsules."
+    current["D5"] = "Directions"
+    current["B12"] = None
+    current["B13"] = None
+    book.save(tmp_path / "Café.XLSX")
+    book.close()
+    manifest = tmp_path / "queue.csv"
+    manifest.write_bytes((
+        'Market,Label,Worksheet,Sheet,SKU\r\n'
+        f'US,Café.XLSX,"{title}",Cafe R08,000008\r\n'
+    ).encode("utf-8-sig"))
+    output = tmp_path / "out"
+
+    assert main(["batch", str(manifest), "--artwork-exports", "--corrections", "--output-dir", str(output)]) == 1
+
+    with (output / "corrections.csv").open(encoding="utf-8-sig", newline="") as file:
+        issues = {row["Rule"]: row for row in csv.DictReader(file)}
+    assert set(issues) == {"SERVING-DOSE-MISMATCH", "US-ADVERSE-EVENT-CONTACT"}
+    mismatch = issues["SERVING-DOSE-MISMATCH"]
+    assert mismatch["SKU"] == "000008"
+    assert mismatch["Artwork Source"] == f"Café.XLSX, worksheet {title!r} (rows 5, 10)"
+    assert mismatch["Label Text"] == "Serving Size: 2 Capsules\nDirections: Adults take 3 capsules with a meal."
+    assert issues["US-ADVERSE-EVENT-CONTACT"]["Artwork Source"] == f"Café.XLSX, worksheet {title!r}"
+
+
+@pytest.mark.parametrize(
+    "filename,title,exit_code,message",
+    [
+        ("book.XLSX", "", 0, "Corrections found: 0. Labels checked: 1."),
+        ("book.XLSX", "carton A R08", 2, "worksheet 'carton A R08' not found."),
+        ("copy.csv", "Carton A R08", 2, "the 'worksheet' column requires an XLSX artwork export."),
+    ],
+)
+def test_batch_handles_blank_and_invalid_worksheet_selections(tmp_path, capsys, filename, title, exit_code, message):
+    (tmp_path / "book.XLSX").write_bytes(PREPRESS_QUEUE.with_name("week-50-copy.xlsx").read_bytes())
+    manifest = tmp_path / "queue.csv"
+    manifest.write_bytes(f"Market,Label,Worksheet\r\nUS,{filename},{title}\r\n".encode("utf-8-sig"))
+    output = tmp_path / "out"
+
+    assert main(["batch", str(manifest), "--artwork-exports", "--corrections", "--output-dir", str(output)]) == exit_code
+
+    terminal = capsys.readouterr()
+    if exit_code:
+        assert message in terminal.err
+        assert "queue.csv, line 2, column 'label'" in terminal.err
+        assert not output.exists()
+    else:
+        assert message in terminal.out
+        assert (output / "corrections.csv").exists()
+
+
+@pytest.mark.parametrize("flags,report,exit_code", [
+    ([], "summary.csv", 0),
+    (["--corrections"], "corrections.csv", 1),
+])
+def test_batch_worksheets_write_unicode_output_paths_on_ascii_console(tmp_path, flags, report, exit_code):
+    run = subprocess.run(
+        [sys.executable, "-m", "supplement_label_check", "batch", str(PREPRESS_QUEUE),
+         "--artwork-exports", "--output-dir", "dépôt", *flags],
+        cwd=tmp_path, capture_output=True, encoding="ascii",
+        env={**os.environ, "PYTHONIOENCODING": "ascii:strict"},
+    )
+
+    assert run.returncode == exit_code
+    assert run.stderr == ""
+    assert f"d\\xe9p\\xf4t/{report}" in run.stdout
+    assert (tmp_path / "dépôt" / report).is_file()
 
 
 def test_batch_corrections_checks_artwork_exports(tmp_path, capsys):

@@ -41,6 +41,77 @@ def test_prepare_decimal_comma_exports_for_weekly_handoff(tmp_path):
     )
 
 
+def test_prepare_day_first_due_dates_for_weekly_handoff(tmp_path):
+    prepared = tmp_path / "prepared"
+    handoff = tmp_path / "handoff"
+    assert main([
+        "prepare-specs", str(EXAMPLES / "weekly-raw-proof.csv"), str(EXAMPLES / "weekly-raw-approved.csv"),
+        str(EXAMPLES / "weekly-day-first-scope.csv"), "--column-map", str(EXAMPLES / "weekly-column-map.csv"),
+        "--day-first-dates", "--output-dir", str(prepared),
+    ]) == 0
+
+    assert main([
+        "compare-specs", str(prepared / "proof.csv"), str(prepared / "approved.csv"),
+        "--scope", str(prepared / "scope.csv"), "--weekly-handoff", "--output-dir", str(handoff),
+    ]) == 1
+
+    with (handoff / "proof-status.csv").open(encoding="utf-8-sig", newline="") as stream:
+        assert [(row["SKU"], row["Revision"], row["Due Date"], row["Status"]) for row in csv.DictReader(stream)] == [
+            ("004207", "R05", "2027-01-08", "No differences in compared fields"),
+            ("004218", "R01", "2027-01-15", "Proof not received"),
+        ]
+
+
+@pytest.mark.parametrize(("date", "expected"), [
+    pytest.param("29/2/2028", "2028-02-29", id="leap-day"),
+    pytest.param("", "", id="blank"),
+    pytest.param("01/12/2026", "2026-12-01", id="ambiguous-date"),
+    pytest.param("2028/2/29", "2028-02-29", id="year-first"),
+])
+def test_prepare_day_first_dates_accepts_single_row_scope(weekly_exports, tmp_path, date, expected):
+    proof, approved, scope, column_map = weekly_exports
+    scope.write_bytes((
+        "Item No,Proof Rev,Supplier Name,Proof File,Proof Due\r\n"
+        f"004207,R05,Sample Qu\u00e9bec,004207_R05.pdf,{date}\r\n"
+    ).encode("utf-8-sig"))
+    output = tmp_path / "prepared"
+
+    assert main([
+        "prepare-specs", str(proof), str(approved), str(scope), "--column-map", str(column_map),
+        "--day-first-dates", "--output-dir", str(output),
+    ]) == 0
+    with (output / "scope.csv").open(encoding="utf-8-sig", newline="") as stream:
+        row, = csv.DictReader(stream)
+    assert (row["SKU"], row["Artwork Rev"], row["Supplier"], row["Due Date"]) == (
+        "004207", "R05", "Sample Qu\u00e9bec", expected,
+    )
+
+
+@pytest.mark.parametrize("date", [
+    pytest.param("2/29/2028", id="month-first-only"),
+    pytest.param("29/2/2027", id="non-leap-year"),
+])
+def test_prepare_day_first_dates_rejects_invalid_scope_without_partial_output(
+    weekly_exports, tmp_path, capsys, date,
+):
+    proof, approved, scope, column_map = weekly_exports
+    scope.write_bytes((
+        "Item No,Proof Rev,Supplier Name,Proof File,Proof Due\r\n"
+        "004218,R01,Sample Supplier C,004218_R01.pdf,08/01/2027\r\n"
+        f"004207,R05,Sample Qu\u00e9bec,004207_R05.pdf,{date}\r\n"
+    ).encode("utf-8-sig"))
+    output = tmp_path / "prepared"
+
+    assert main([
+        "prepare-specs", str(proof), str(approved), str(scope), "--column-map", str(column_map),
+        "--day-first-dates", "--output-dir", str(output),
+    ]) == 2
+    error = capsys.readouterr().err
+    assert f"line 3, column 'Proof Due': invalid date {date!r}" in error
+    assert "Use D/M/YYYY" in error
+    assert not output.exists()
+
+
 @pytest.fixture
 def one_row_decimal_comma_exports(tmp_path):
     source = EXAMPLES / "french-formulation"

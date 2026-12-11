@@ -1,0 +1,3 @@
+Market,Label,SKU,Revision
+US,inputs/us-complete.txt,004812,R04
+US,inputs/us-serving-dose-mismatch.txt,004812,R05

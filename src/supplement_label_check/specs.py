@@ -142,19 +142,25 @@ def _number(row: _Row, name: str) -> Optional[Decimal]:
     return Decimal(value.replace(",", ""))
 
 
-def _due_date(row: _Row) -> str:
+def _due_date(row: _Row, *, day_first: bool = False) -> str:
     value = row.get("due date").strip()
     if not value:
         return ""
-    for date_format in ("%Y-%m-%d", "%m/%d/%Y", "%Y/%m/%d", "%m-%d-%Y"):
+    year_first_formats = ("%Y-%m-%d", "%Y/%m/%d")
+    year_last_formats = ("%d/%m/%Y",) if day_first else ("%m/%d/%Y", "%m-%d-%Y")
+    for date_format in (*year_first_formats, *year_last_formats):
         try:
             return datetime.strptime(value, date_format).date().isoformat()
         except ValueError:
             continue
+    hint = (
+        "Use D/M/YYYY, YYYY-MM-DD, or YYYY/M/D for day-first exports."
+        if day_first else
+        "Format day-first dates as YYYY-MM-DD before exporting. Month-first dates use M/D/YYYY or M-D-YYYY."
+    )
     raise row.error(
         "due date",
-        f"invalid date {value!r}. Enter a calendar date with a four-digit year. "
-        "Format day-first dates as YYYY-MM-DD before exporting. Month-first dates use M/D/YYYY or M-D-YYYY.",
+        f"invalid date {value!r}. Enter a calendar date with a four-digit year. {hint}",
     )
 
 
