@@ -69,6 +69,15 @@ def _validate_transcript(text: str) -> str:
     return text
 
 
+def _read_label(
+    path: Path, *, artwork_exports: bool = True, source_rows: Optional[list[Optional[int]]] = None,
+) -> tuple[str, Optional[str]]:
+    if artwork_exports and path.suffix.lower() in artwork.EXTENSIONS:
+        transcript, columns = artwork.read_artwork(path, MAX_LABEL_BYTES, source_rows=source_rows)
+        return _validate_transcript(transcript), columns
+    return _read_transcript(path), None
+
+
 def _check_text(
     market: str, text: str, review_id: Optional[str] = None, *, artwork_source: Optional[str] = None,
 ) -> Report:
@@ -86,10 +95,8 @@ def check_label(market: str, path: Path, *, review_id: Optional[str] = None) -> 
     if review_id is not None and not _REVIEW_ID.fullmatch(review_id):
         raise ValueError("--review-id must be 1 to 32 ASCII letters, digits, hyphens or underscores, "
                          "starting with a letter or digit")
-    if path.suffix.lower() in artwork.EXTENSIONS:
-        transcript, columns = artwork.read_artwork(path, MAX_LABEL_BYTES)
-        return _check_text(market, _validate_transcript(transcript), review_id, artwork_source=columns)
-    return _check_text(market, _read_transcript(path), review_id)
+    text, columns = _read_label(path)
+    return _check_text(market, text, review_id, artwork_source=columns)
 
 
 def _write_reports(report: Report, output_dir: Path) -> None:
@@ -120,11 +127,13 @@ def _write_outputs(output_dir: Path, outputs: tuple[tuple[str, bytes], ...]) -> 
 def _batch_main(argv) -> int:
     parser = argparse.ArgumentParser(
         prog=f"{Path(sys.argv[0]).name} batch",
-        description="Check transcripts from a label list CSV.",
+        description="Check labels from a label list CSV.",
     )
     parser.add_argument("label_list", metavar="label-list.csv", type=Path,
                         help="UTF-8 CSV with market and label columns and optional sku and revision columns")
     parser.add_argument("--output-dir", required=True, type=Path, help="directory for new output files")
+    parser.add_argument("--artwork-exports", action="store_true",
+                        help="read .csv and .xlsx label files as artwork exports")
     parser.add_argument("--corrections", action="store_true", help="write one table with a row per issue")
     parser.add_argument("--format", choices=("csv", "markdown"), help="format for the corrections table (default: csv)")
     args = parser.parse_args(argv)
@@ -142,9 +151,12 @@ def _batch_main(argv) -> int:
                 rows.append(batch.summary_row(row))
                 continue
             try:
-                text = _read_transcript(args.label_list.parent / row.label)
+                source_rows = [] if args.artwork_exports and args.corrections else None
+                text, _ = _read_label(
+                    args.label_list.parent / row.label, artwork_exports=args.artwork_exports, source_rows=source_rows,
+                )
                 report = _check_text(row.market, text)
-            except (OSError, TranscriptError) as error:
+            except (OSError, TranscriptError, artwork.ArtworkError) as error:
                 detail = error.strerror if isinstance(error, OSError) else str(error)
                 problem = f"column 'label': {row.label!r}: {detail}"
                 if args.corrections:
@@ -154,7 +166,9 @@ def _batch_main(argv) -> int:
             else:
                 rows.append(batch.summary_row(row, report.findings, serving_dose_mismatch=report.serving_dose_mismatch))
                 if args.corrections:
-                    corrections.extend(batch.correction_rows(row, report.findings, report.serving_dose_mismatch, text))
+                    corrections.extend(batch.correction_rows(
+                        row, report.findings, report.serving_dose_mismatch, text, source_rows=source_rows,
+                    ))
         if not rows:
             raise ValueError(f"{args.label_list}: label list contains no labels")
         if args.corrections:
@@ -162,6 +176,8 @@ def _batch_main(argv) -> int:
             fields = batch.CORRECTION_FIELDS
             if output_format == "markdown":
                 fields = batch.correction_markdown_fields(corrections)
+            elif not corrections:
+                fields = tuple(field for field in fields if field != "Artwork Source")
             output = table_file(
                 "corrections", fields, corrections, output_format, once=("Revision", "Artwork File", "Label"),
             )

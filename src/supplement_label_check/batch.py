@@ -17,7 +17,7 @@ _INVALID_MANIFEST_CHARACTER = re.compile(r"[\x00\udc80-\udcff]")
 _FORMULA_PREFIXES = ("=", "+", "-", "@", "＝", "＋", "－", "＠")
 CORRECTION_FIELDS = (
     "SKU", "Revision", "Supplier", "Artwork File", "Label",
-    "Rule", "Problem", "Label Lines", "Label Text",
+    "Rule", "Problem", "Label Lines", "Artwork Source", "Label Text",
 )
 
 
@@ -136,7 +136,7 @@ def read_manifest(manifest: Path, markets: Collection[str], *, corrections: bool
 
 def correction_rows(
     row: LabelRow, findings: tuple[Finding, ...], serving_dose_mismatch: Optional[ServingDoseMismatch],
-    transcript_text: str,
+    transcript_text: str, *, source_rows: Optional[list[Optional[int]]] = None,
 ) -> list[dict]:
     """Return one correction per missing cue, ambiguous cue or dose conflict."""
     transcript_lines = transcript_text.splitlines()
@@ -145,12 +145,24 @@ def correction_rows(
     def add(rule: str, problem: str, ranges: tuple[Span, ...]) -> None:
         locations = ", ".join(str(first) if first == last else f"{first}-{last}" for first, last in ranges)
         excerpts = ["\n".join(transcript_lines[first - 1:last]) for first, last in ranges]
-        issues.append({
+        issue = {
             "SKU": row.sku, "Revision": row.revision, "Supplier": row.supplier,
             "Artwork File": row.artwork_file, "Label": "" if row.artwork_file.strip() else row.label,
             "Rule": rule, "Problem": problem, "Label Lines": locations,
             "Label Text": "\n".join(excerpts) if excerpts else "No matching text",
-        })
+        }
+        if source_rows:
+            export_rows = sorted({
+                source_row
+                for first, last in ranges
+                for source_row in source_rows[first - 1:last]
+                if source_row is not None
+            })
+            if export_rows:
+                noun = "row" if len(export_rows) == 1 else "rows"
+                numbers = ", ".join(map(str, export_rows))
+                issue["Artwork Source"] = f"{Path(row.label).name} ({noun} {numbers})"
+        issues.append(issue)
 
     for finding in findings:
         if finding.status == "missing":
@@ -168,9 +180,11 @@ def correction_markdown_fields(rows: list[dict]) -> tuple[str, ...]:
     fields = ("SKU", "Revision", "Artwork File")
     if any(not row["Artwork File"].strip() for row in rows):
         fields += ("Label",)
-    fields += ("Problem", "Label Lines", "Label Text")
+    fields += ("Problem", "Label Lines", "Artwork Source", "Label Text")
     if rows:
-        fields = tuple(field for field in fields if any(row[field].strip() for row in rows))
+        fields = tuple(field for field in fields if any(row.get(field, "").strip() for row in rows))
+    else:
+        fields = tuple(field for field in fields if field != "Artwork Source")
     return fields
 
 

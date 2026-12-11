@@ -7,6 +7,7 @@ import csv
 from io import TextIOWrapper
 from pathlib import Path
 import re
+from typing import Optional
 from xml.etree.ElementTree import ParseError
 from zipfile import BadZipFile
 
@@ -82,6 +83,7 @@ def _cell(row: Sequence[object], index: int, location: str) -> object:
 
 def _transcript(
     rows: Iterator[tuple[int, Sequence[object]]], max_bytes: int, *, is_csv: bool = False,
+    source_rows: Optional[list[Optional[int]]] = None,
 ) -> tuple[str, str]:
     header_row, headers = next(((number, row) for number, row in rows if not all(map(_blank, row))), (1, ()))
     panel_column = _column(headers, "panel", header_row)
@@ -90,6 +92,7 @@ def _transcript(
     panel_label = _column_label(headers, panel_column)
     text_label = _column_label(headers, text_column)
     lines = []
+    line_sources: list[Optional[int]] = []
     panel = None
     size = 0
     for row_number, row in rows:
@@ -119,20 +122,30 @@ def _transcript(
         copy = value.replace("\r\n", "\n").replace("\r", "\n").strip(" \t\n")
         name = _name(label.strip(" \t[]:"))
         name = _PANEL_ALIASES.get(name, name)
+        inserted_heading = False
         if name != panel:
             panel = name
             heading = name if _PANEL_MARKER.fullmatch(name) else "information panel"
             first_line = re.split(r"[\n:;|]", copy, maxsplit=1)[0]
             if _name(first_line) != heading:
                 copy = f"{heading.title()}\n{copy}"
+                inserted_heading = True
         size += len(copy.encode("utf-8")) + 1
         if size > max_bytes:
             raise ArtworkError(f"{text_location}: artwork label text exceeds the 1 MiB limit. Keep only the label copy.")
         lines.append(copy)
+        if source_rows is not None:
+            count = len(f"{copy}\n".splitlines())
+            if inserted_heading:
+                line_sources.append(None)
+                count -= 1
+            line_sources.extend([row_number] * count)
     if not lines:
         raise ArtworkError(
             f"row {header_row}, column {text_label}: no label text below this header. Add the label copy."
         )
+    if source_rows is not None:
+        source_rows[:] = line_sources
     return "\n".join(lines) + "\n", columns
 
 
@@ -194,14 +207,20 @@ def _xlsx_rows(data, sheet, stack: ExitStack) -> Iterator[tuple[int, tuple[objec
         yield number, tuple(values)
 
 
-def read_artwork(path: Path, max_bytes: int) -> tuple[str, str]:
+def read_artwork(
+    path: Path, max_bytes: int, *, source_rows: Optional[list[Optional[int]]] = None,
+) -> tuple[str, str]:
+    """Read label text and column names, optionally recording the source of each line.
+
+    Source locations use CSV record starts or worksheet row numbers. Added headings have no source row.
+    """
     if path.suffix.lower() == ".csv":
         try:
             with path.open("rb") as data:
                 bom = data.peek(2)[:2]
                 encoding = "utf-16" if bom in (BOM_UTF16_LE, BOM_UTF16_BE) else "utf-8-sig"
                 with TextIOWrapper(data, encoding=encoding, errors="surrogateescape", newline="") as stream:
-                    return _transcript(_csv_rows(stream), max_bytes, is_csv=True)
+                    return _transcript(_csv_rows(stream), max_bytes, is_csv=True, source_rows=source_rows)
         except UnicodeDecodeError as error:
             raise ArtworkError(f"invalid CSV encoding. {_CSV_ENCODING_HINT}") from error
 
@@ -214,6 +233,6 @@ def read_artwork(path: Path, max_bytes: int) -> tuple[str, str]:
             stack.callback(workbook.close)
             if not workbook.worksheets:
                 raise ArtworkError("artwork workbook contains no worksheets. Put the export in the first worksheet.")
-            return _transcript(_xlsx_rows(data, workbook.worksheets[0], stack), max_bytes)
+            return _transcript(_xlsx_rows(data, workbook.worksheets[0], stack), max_bytes, source_rows=source_rows)
     except (BadZipFile, InvalidFileException, KeyError, ParseError) as error:
         raise ArtworkError("invalid artwork workbook. Save the export as an XLSX file.") from error

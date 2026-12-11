@@ -164,6 +164,8 @@ Start with `summary.csv` to sort by SKU, revision or issue. Both summaries list 
 
 Each row that fails validation or points to an unreadable transcript gets an error in both summaries. The other rows are still checked. An invalid header or CSV that cannot be parsed stops the batch.
 
+Add `--artwork-exports` to read `.csv` and `.xlsx` paths in `Label` using the [artwork export format](#check-an-artwork-export). The same list can include plain text transcripts, and exact `panel` and `text` headings still take precedence over aliases.
+
 See [Exit codes for scripts](#exit-codes-for-scripts) if you run the tool from a script.
 
 ### Make a correction list
@@ -185,6 +187,19 @@ The CSV identifies `DEMO-31`, revision `R03`, by its `Artwork File`, `DEMO-31_R0
 Use the default CSV to filter by supplier or rule. A correction row uses the transcript path in `Label` only when its `Artwork File` is blank. Fill in `Artwork File` for every proof and filter to the recipient's rows before sharing. Use `--format markdown` to write a shorter review table in `corrections.md`. For a Markdown handoff, run one list per supplier.
 
 When the CSV lists corrections, it leaves out columns with no values. Fix any input errors and rerun to get the full list. See [Exit codes for scripts](#exit-codes-for-scripts) if you run the tool from a script.
+
+For a [sample print queue](../examples/print-queue/weekly-print-queue.csv) with two artwork exports, run this from the root of a clone.
+
+```sh
+supplement-label-check batch examples/print-queue/weekly-print-queue.csv --output-dir print-fixes --artwork-exports --corrections
+```
+
+```text
+Corrections found: 1. Labels checked: 2.
+See print-fixes/corrections.csv.
+```
+
+`Artwork Source` names the export and gives the first physical line of each CSV record or the row on the first XLSX worksheet that contains matching copy. The correction for `004730_R06.pdf` shows `004730_R06_copy.csv (rows 5, 11)` in that column.
 
 ## Compare a proof with approved specs
 

@@ -7,6 +7,32 @@ from supplement_label_check.cli import main
 
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples" / "inputs"
+PRINT_QUEUE = EXAMPLES.parent / "print-queue" / "weekly-print-queue.csv"
+
+
+def test_batch_corrections_checks_artwork_exports(tmp_path, capsys):
+    out = tmp_path / "out"
+    assert main([
+        "batch", str(PRINT_QUEUE), "--output-dir", str(out), "--artwork-exports", "--corrections",
+    ]) == 1
+    assert "Corrections found: 1. Labels checked: 2." in capsys.readouterr().out
+    with (out / "corrections.csv").open(encoding="utf-8-sig", newline="") as file:
+        [row] = list(csv.DictReader(file))
+    assert (row["SKU"], row["Revision"], row["Artwork File"], row["Rule"]) == (
+        "004730", "R06", "004730_R06.pdf", "SERVING-DOSE-MISMATCH",
+    )
+    assert row["Label Text"] == "Serving Size: 2 Capsules\nDirections: Adults take 3 capsules with a meal."
+
+
+def test_batch_corrections_locates_evidence_in_the_artwork_export(tmp_path):
+    out = tmp_path / "out"
+    assert main([
+        "batch", str(PRINT_QUEUE), "--output-dir", str(out), "--artwork-exports", "--corrections",
+    ]) == 1
+    with (out / "corrections.csv").open(encoding="utf-8-sig", newline="") as file:
+        [row] = list(csv.DictReader(file))
+    assert row["Label Lines"] == "7, 12"
+    assert row.get("Artwork Source") == "004730_R06_copy.csv (rows 5, 11)"
 
 
 def test_batch_corrections_writes_one_csv_with_artwork_and_source_text(tmp_path, capsys):
